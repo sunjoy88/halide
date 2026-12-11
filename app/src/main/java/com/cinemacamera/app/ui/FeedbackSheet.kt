@@ -80,11 +80,11 @@ fun FeedbackSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LabelText(
-                text = "GitHub Issues · Feedback & Diagnostics",
-                color = TextPrimary,
-                size = 15,
-                weight = FontWeight.SemiBold,
+            MonoText(
+                text = "GITHUB ISSUES · FEEDBACK & DIAGNOSTICS",
+                color = BrassHighlight,
+                size = 11,
+                weight = FontWeight.Bold,
             )
             IconSquareButton(
                 icon = MFilmIcons.Close,
@@ -94,7 +94,7 @@ fun FeedbackSheet(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        MachinedSeamDivider(modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -26,6 +26,8 @@ data class SensorInfo(
     val minZoomRatio: Float = 1f,
     /** CONTROL_ZOOM_RATIO_RANGE upper bound reported by CameraCharacteristics. */
     val maxDigitalZoom: Float = 4f,
+    /** LENS_INFO_AVAILABLE_APERTURES[0], f-stop. 0f if unavailable. */
+    val aperture: Float = 0f,
 ) {
     val label: String
         get() = buildString {
@@ -128,7 +130,13 @@ data class ScopeConfig(
     val zebraHighIre: Float = 95f,
     val focusPeaking: Boolean = false,
     val peakingGain: Float = 1f,
-    val waveform: Boolean = true,
+    val waveform: Boolean = false,
+)
+
+/** Throttled real-time exposure telemetry emitted from Camera2 CaptureResult. */
+data class LiveExposureReadout(
+    val shutterNs: Long = 0L,
+    val iso: Int = 0,
 )
 
 /** Column-luminance waveform, [cols] x [rows] intensity bins, row 0 = 0 IRE. */

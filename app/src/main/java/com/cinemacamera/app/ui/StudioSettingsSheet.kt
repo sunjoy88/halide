@@ -90,11 +90,11 @@ fun StudioSettingsSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LabelText(
-                text = "Roll, Hardware & Automation",
-                color = TextPrimary,
-                size = 16,
-                weight = FontWeight.SemiBold,
+            MonoText(
+                text = "ROLL, HARDWARE & AUTOMATION",
+                color = BrassHighlight,
+                size = 12,
+                weight = FontWeight.Bold,
             )
             IconSquareButton(
                 icon = MFilmIcons.Close,
@@ -104,7 +104,7 @@ fun StudioSettingsSheet(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        MachinedSeamDivider(modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),

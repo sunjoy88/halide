@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -68,9 +67,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -90,12 +91,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.cinemacamera.app.DeviceHealth
 import com.cinemacamera.app.MainViewModel
 import com.cinemacamera.app.diagnostics.IssueKind
 import com.cinemacamera.camera.ExposureCompensationMapper
 import com.cinemacamera.domain.AfPointStatus
-import com.cinemacamera.domain.AspectGuide
 import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.CaptureSettings
 import com.cinemacamera.domain.ColorPipelineMode
@@ -104,8 +103,7 @@ import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.RollState
-import com.cinemacamera.domain.SlateInfo
-import com.cinemacamera.domain.StreamStats
+import com.cinemacamera.domain.SensorInfo
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -122,15 +120,14 @@ enum class ActiveSheet {
 
 @Composable
 fun CameraScreen(viewModel: MainViewModel) {
+    val context = LocalContext.current
     val engineState by viewModel.engine.state.collectAsState()
-    val stats by viewModel.engine.stats.collectAsState()
+    val sensors by viewModel.engine.sensors.collectAsState()
     val settings by viewModel.engine.settings.collectAsState()
     val audioLevels by viewModel.engine.audioLevels.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
     val scopeConfig by viewModel.scopeConfig.collectAsState()
     val waveform by viewModel.waveform.collectAsState()
-    val deviceHealth by viewModel.deviceHealth.collectAsState()
-    val slateInfo by viewModel.slateInfo.collectAsState()
     val rollState by viewModel.rollState.collectAsState()
     val galleryItems by viewModel.galleryItems.collectAsState()
     val filmFavorites by viewModel.filmFavorites.collectAsState()
@@ -144,6 +141,7 @@ fun CameraScreen(viewModel: MainViewModel) {
     val focusA by viewModel.focusA.collectAsState()
     val focusB by viewModel.focusB.collectAsState()
     val focusState by viewModel.focusState.collectAsState()
+    val liveExposure by viewModel.liveExposure.collectAsState()
     val feedbackDraft by viewModel.feedbackDraft.collectAsState()
     val pendingCrash by viewModel.pendingCrash.collectAsState()
 
@@ -152,6 +150,23 @@ fun CameraScreen(viewModel: MainViewModel) {
     var zoomExpanded by remember { mutableStateOf(false) }
     var zoomDragging by remember { mutableStateOf(false) }
     var filmStripExpanded by remember { mutableStateOf(false) }
+
+    val activeSensor = remember(sensors, settings.sensorId) {
+        sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
+    }
+    val latestGalleryItem = remember(galleryItems, rollState.blindDevelopMode) {
+        galleryItems.firstOrNull { it.isDeveloped || !rollState.blindDevelopMode }
+    }
+    val darkroomThumb by produceState<Bitmap?>(
+        initialValue = null,
+        latestGalleryItem?.id,
+        latestGalleryItem?.uri,
+        latestGalleryItem?.filePath,
+    ) {
+        value = if (latestGalleryItem == null) null else withContext(Dispatchers.IO) {
+            loadThumbBitmap(context, latestGalleryItem, 180)
+        }
+    }
 
     LaunchedEffect(isRecording, settings.captureMode) {
         if (isRecording || settings.captureMode == CaptureMode.VIDEO) {
@@ -229,11 +244,26 @@ fun CameraScreen(viewModel: MainViewModel) {
         zoomExpanded = false
         viewModel.updateSettings { it.copy(captureMode = mode) }
     }
+    val toggleQuickControls: () -> Unit = {
+        filmStripExpanded = false
+        zoomExpanded = false
+        activeSheet = if (activeSheet == ActiveSheet.QUICK_CONTROLS) ActiveSheet.NONE else ActiveSheet.QUICK_CONTROLS
+    }
+    val toggleStudioSettings: () -> Unit = {
+        filmStripExpanded = false
+        zoomExpanded = false
+        activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
+    }
+    val handleShutterOrRecord: () -> Unit = {
+        filmStripExpanded = false
+        zoomExpanded = false
+        if (settings.captureMode == CaptureMode.VIDEO) viewModel.toggleRecording() else viewModel.captureStillPhoto()
+    }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Viewfinder),
+            .background(ViewfinderGlass),
     ) {
         val isLandscape = maxWidth > maxHeight
         val isCine = settings.captureMode == CaptureMode.VIDEO
@@ -243,191 +273,92 @@ fun CameraScreen(viewModel: MainViewModel) {
         }
 
         if (isLandscape) {
-            // Edge-to-edge full-height viewfinder beside a single 88dp translucent right thumb rail
             Row(modifier = Modifier.fillMaxSize()) {
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-                    if (previewOpen) {
-                        ViewfinderPreviewLayer(
-                            viewModel = viewModel,
-                            guideAspect = settings.guideAspect,
-                            flashActive = flashActive,
-                            isRecording = isRecording,
-                            focusState = focusState,
-                            evBias = settings.filmPushEv,
-                            onTapFocus = { nx, ny, w, h, lock ->
-                                viewModel.tapToFocus(nx, ny, w, h, lock)
-                            },
-                        )
-                    }
+                    RangefinderTopDeck(
+                        settings = settings,
+                        activeSensor = activeSensor,
+                        liveIso = liveExposure.iso,
+                        activeSheet = activeSheet,
+                        compact = true,
+                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
+                        onIsoChange = { iso, commit -> viewModel.setIsoFromDial(iso, commit) },
+                        onOpenQuickControls = toggleQuickControls,
+                        onOpenStudio = toggleStudioSettings,
+                    )
 
-                    if (activeSheet == ActiveSheet.NONE && feedbackDraft == null && (filmStripExpanded || zoomExpanded)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                ) {
-                                    filmStripExpanded = false
-                                    zoomExpanded = false
-                                },
-                        )
-                    }
+                    RangefinderViewfinderAperture(
+                        viewModel = viewModel,
+                        previewOpen = previewOpen,
+                        settings = settings,
+                        isCine = isCine,
+                        isRecording = isRecording,
+                        flashActive = flashActive,
+                        focusState = focusState,
+                        scopeConfigWaveform = scopeConfig.waveform,
+                        waveform = waveform,
+                        audioLevels = audioLevels,
+                        focusAMarked = focusA != null,
+                        focusBMarked = focusB != null,
+                        filmStripExpanded = filmStripExpanded,
+                        zoomExpanded = zoomExpanded,
+                        activeSheet = activeSheet,
+                        feedbackOpen = feedbackDraft != null,
+                        quickStripStocks = quickStripStocks,
+                        zoomTopology = zoomTopology,
+                        uiZoomRatio = uiZoomRatio,
+                        equivFocalMm = equivFocalMm,
+                        uiMessage = uiMessage,
+                        engineState = engineState,
+                        pendingCrash = pendingCrash,
+                        insetSides = WindowInsetsSides.Start,
+                        isLandscape = true,
+                        onDismissQuickDrawers = {
+                            filmStripExpanded = false
+                            zoomExpanded = false
+                        },
+                        onDismissBannerUi = { viewModel.uiMessage.value = null },
+                        onDismissCrash = { viewModel.dismissPendingCrash() },
+                        onRetryStream = { viewModel.retryCameraStream() },
+                        onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
+                        onOpenQuickControls = { activeSheet = ActiveSheet.QUICK_CONTROLS },
+                        onOpenFilmShelf = {
+                            filmStripExpanded = false
+                            activeSheet = ActiveSheet.FILM_SHELF
+                        },
+                        onZoomDragState = { zoomDragging = it },
+                        onZoomExpandedChange = { zoomExpanded = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
 
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom,
-                                ),
-                            ),
+                            .fillMaxWidth()
+                            .background(GaugeWellBg)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start)),
                     ) {
-                        // Top-Start passive telemetry capsule
-                        if (!isCine) {
-                            StillMeterBadge(
-                                settings = settings,
-                                rollState = rollState,
-                                deviceHealth = deviceHealth,
-                                stats = stats,
-                                equivFocalMm = equivFocalMm,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(start = 12.dp, top = 10.dp),
-                            )
-                        } else {
-                            CineTelemetryBadge(
-                                settings = settings,
-                                isRecording = isRecording,
-                                timecodeText = timecodeText,
-                                slateInfo = slateInfo,
-                                deviceHealth = deviceHealth,
-                                compactSingleLine = true,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(start = 12.dp, top = 10.dp, end = 190.dp),
-                            )
-                        }
-
-                        // Top-End compact translucent WFM + stacked VU (CINE)
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 10.dp, end = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            if (scopeConfig.waveform) {
-                                WaveformOverlay(
-                                    data = waveform,
-                                    compact = true,
-                                    onClick = { activeSheet = ActiveSheet.QUICK_CONTROLS },
-                                )
-                            }
-                            if (isCine) {
-                                VuMeter(
-                                    levels = audioLevels,
-                                    compact = true,
-                                    modifier = Modifier.width(74.dp).height(44.dp),
-                                )
-                            }
-                        }
-
-                        // Inner-right vertical UW->Tele zoom thumb rail (zero preview height loss)
-                        ZoomSliderControl(
-                            topology = zoomTopology,
-                            currentZoom = uiZoomRatio,
-                            equivFocalMm = equivFocalMm,
+                        ViewfinderTelemetryBezel(
+                            isCine = isCine,
                             isRecording = isRecording,
-                            layoutMode = ZoomControlMode.VERTICAL_RAIL,
-                            onZoomDrag = { z -> viewModel.setZoomFromSlider(z, commitSensor = false) },
-                            onZoomCommit = { z -> viewModel.setZoomFromSlider(z, commitSensor = true) },
-                            onSelectOpticalStop = { stop -> viewModel.selectOpticalStop(stop) },
-                            onDragStateChange = { zoomDragging = it },
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 10.dp, top = 46.dp, bottom = 50.dp),
-                        )
-
-                        // Bottom-Start / Bottom-Center on-demand film strip in STILL
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 12.dp, end = 74.dp, bottom = 10.dp),
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = !isCine && filmStripExpanded,
-                                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-                                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ScrimDock)
-                                        .border(1.dp, HairlineScrim, RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                ) {
-                                    QuickFilmStrip(
-                                        stocks = quickStripStocks,
-                                        activeStockKey = settings.filmStockKey,
-                                        isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
-                                        previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
-                                        onSelectStock = { viewModel.selectFilmStock(it.key) },
-                                        onOpenAll = {
-                                            filmStripExpanded = false
-                                            activeSheet = ActiveSheet.FILM_SHELF
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        // Bottom-End A->B Focus Pull in CINE
-                        if (isCine) {
-                            FocusPullRowControls(
-                                focusAMarked = focusA != null,
-                                focusBMarked = focusB != null,
-                                onMarkA = { viewModel.markFocusA() },
-                                onMarkB = { viewModel.markFocusB() },
-                                onRunPull = { viewModel.runFocusPull((viewModel.proMoves.pullDurationS * 1000L).toLong()) },
-                                translucent = true,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 10.dp, bottom = 10.dp)
-                                    .widthIn(min = 160.dp, max = 216.dp),
-                            )
-                        }
-
-                        if (focusState.locked) {
-                            AfLockBadge(
-                                focusDiopters = focusState.focusDiopters,
-                                onUnlock = { viewModel.unlockFocus() },
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 10.dp),
-                            )
-                        }
-
-                        CameraStatusBannerHost(
-                            uiMessage = uiMessage,
-                            engineState = engineState,
-                            pendingCrash = pendingCrash,
-                            onDismissUiMessage = { viewModel.uiMessage.value = null },
-                            onDismissCrash = { viewModel.dismissPendingCrash() },
-                            onRetry = { viewModel.retryCameraStream() },
-                            onReport = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = if (focusState.locked) 46.dp else 10.dp),
+                            timecodeText = timecodeText,
+                            settings = settings,
+                            activeSensor = activeSensor,
+                            liveExposure = liveExposure,
+                            equivFocalMm = equivFocalMm,
+                            rollState = rollState,
                         )
                     }
                 }
 
-                LandscapeRightRail(
+                MachinedSeamDivider(vertical = true)
+
+                LandscapeRangefinderGrip(
                     captureMode = settings.captureMode,
                     isCine = isCine,
                     isRecording = isRecording,
@@ -436,274 +367,127 @@ fun CameraScreen(viewModel: MainViewModel) {
                     activeStock = activeStock,
                     filmStripExpanded = filmStripExpanded,
                     rollState = rollState,
-                    latestItem = galleryItems.firstOrNull { it.isDeveloped || !rollState.blindDevelopMode },
-                    slateInfo = slateInfo,
-                    activeSheet = activeSheet,
-                    onModeSelect = selectCaptureMode,
-                    onToggleFilmStripOrOpenShelf = {
+                    darkroomThumb = darkroomThumb,
+                    zoomTopology = zoomTopology,
+                    uiZoomRatio = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    onToggleFilmOrShelf = {
+                        zoomExpanded = false
                         if (isCine) {
                             activeSheet = ActiveSheet.FILM_SHELF
                         } else {
                             filmStripExpanded = !filmStripExpanded
                         }
                     },
-                    onShutterOrRecord = {
-                        filmStripExpanded = false
-                        if (isCine) viewModel.toggleRecording() else viewModel.captureStillPhoto()
-                    },
-                    onOpenQuickControls = {
-                        filmStripExpanded = false
-                        zoomExpanded = false
-                        activeSheet = if (activeSheet == ActiveSheet.QUICK_CONTROLS) ActiveSheet.NONE else ActiveSheet.QUICK_CONTROLS
-                    },
+                    onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
+                    onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
+                    onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
+                    onExpandVernier = { zoomExpanded = it; zoomDragging = it },
+                    onShutterOrRecord = handleShutterOrRecord,
+                    onModeSelect = selectCaptureMode,
                     onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
-                    onOpenStudio = {
-                        filmStripExpanded = false
-                        zoomExpanded = false
-                        activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
-                    },
                 )
             }
         } else {
-            // Portrait: Full-bleed Viewfinder canvas + look-only top corners + 100% controls in lower thumb arc
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (previewOpen) {
-                    ViewfinderPreviewLayer(
-                        viewModel = viewModel,
-                        guideAspect = settings.guideAspect,
-                        flashActive = flashActive,
-                        isRecording = isRecording,
-                        focusState = focusState,
-                        evBias = settings.filmPushEv,
-                        onTapFocus = { nx, ny, w, h, lock ->
-                            viewModel.tapToFocus(nx, ny, w, h, lock)
-                        },
-                    )
-                }
+            Column(modifier = Modifier.fillMaxSize()) {
+                RangefinderTopDeck(
+                    settings = settings,
+                    activeSensor = activeSensor,
+                    liveIso = liveExposure.iso,
+                    activeSheet = activeSheet,
+                    compact = false,
+                    insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                    onIsoChange = { iso, commit -> viewModel.setIsoFromDial(iso, commit) },
+                    onOpenQuickControls = toggleQuickControls,
+                    onOpenStudio = toggleStudioSettings,
+                )
 
-                if (activeSheet == ActiveSheet.NONE && feedbackDraft == null && (filmStripExpanded || zoomExpanded)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                            ) {
-                                filmStripExpanded = false
-                                zoomExpanded = false
-                            },
-                    )
-                }
-
-                // Passive look-only Top HUD Corners (safe from notch/status bar)
-                Box(
+                RangefinderViewfinderAperture(
+                    viewModel = viewModel,
+                    previewOpen = previewOpen,
+                    settings = settings,
+                    isCine = isCine,
+                    isRecording = isRecording,
+                    flashActive = flashActive,
+                    focusState = focusState,
+                    scopeConfigWaveform = scopeConfig.waveform,
+                    waveform = waveform,
+                    audioLevels = audioLevels,
+                    focusAMarked = focusA != null,
+                    focusBMarked = focusB != null,
+                    filmStripExpanded = filmStripExpanded,
+                    zoomExpanded = zoomExpanded,
+                    activeSheet = activeSheet,
+                    feedbackOpen = feedbackDraft != null,
+                    quickStripStocks = quickStripStocks,
+                    zoomTopology = zoomTopology,
+                    uiZoomRatio = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    uiMessage = uiMessage,
+                    engineState = engineState,
+                    pendingCrash = pendingCrash,
+                    insetSides = WindowInsetsSides.Horizontal,
+                    isLandscape = false,
+                    onDismissQuickDrawers = {
+                        filmStripExpanded = false
+                        zoomExpanded = false
+                    },
+                    onDismissBannerUi = { viewModel.uiMessage.value = null },
+                    onDismissCrash = { viewModel.dismissPendingCrash() },
+                    onRetryStream = { viewModel.retryCameraStream() },
+                    onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
+                    onOpenQuickControls = { activeSheet = ActiveSheet.QUICK_CONTROLS },
+                    onOpenFilmShelf = {
+                        filmStripExpanded = false
+                        activeSheet = ActiveSheet.FILM_SHELF
+                    },
+                    onZoomDragState = { zoomDragging = it },
+                    onZoomExpandedChange = { zoomExpanded = it },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    if (!isCine) {
-                        StillMeterBadge(
-                            settings = settings,
-                            rollState = rollState,
-                            deviceHealth = deviceHealth,
-                            stats = stats,
-                            equivFocalMm = equivFocalMm,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(end = 106.dp),
-                        )
-                    } else {
-                        CineTelemetryBadge(
-                            settings = settings,
-                            isRecording = isRecording,
-                            timecodeText = timecodeText,
-                            slateInfo = slateInfo,
-                            deviceHealth = deviceHealth,
-                            compactSingleLine = false,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(end = 106.dp),
-                        )
-                    }
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
 
-                    Column(
-                        modifier = Modifier.align(Alignment.TopEnd),
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (scopeConfig.waveform) {
-                            WaveformOverlay(
-                                data = waveform,
-                                compact = true,
-                                onClick = { activeSheet = ActiveSheet.QUICK_CONTROLS },
-                            )
-                        }
+                ViewfinderTelemetryBezel(
+                    isCine = isCine,
+                    isRecording = isRecording,
+                    timecodeText = timecodeText,
+                    settings = settings,
+                    activeSensor = activeSensor,
+                    liveExposure = liveExposure,
+                    equivFocalMm = equivFocalMm,
+                    rollState = rollState,
+                )
+
+                PortraitRangefinderChassis(
+                    captureMode = settings.captureMode,
+                    isCine = isCine,
+                    isRecording = isRecording,
+                    isCapturingPhoto = isCapturingPhoto,
+                    settings = settings,
+                    activeStock = activeStock,
+                    filmStripExpanded = filmStripExpanded,
+                    rollState = rollState,
+                    darkroomThumb = darkroomThumb,
+                    zoomTopology = zoomTopology,
+                    uiZoomRatio = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    onToggleFilmOrShelf = {
+                        zoomExpanded = false
                         if (isCine) {
-                            VuMeter(
-                                levels = audioLevels,
-                                compact = true,
-                                modifier = Modifier.width(96.dp),
-                            )
+                            activeSheet = ActiveSheet.FILM_SHELF
+                        } else {
+                            filmStripExpanded = !filmStripExpanded
                         }
-                    }
-
-                    if (focusState.locked) {
-                        AfLockBadge(
-                            focusDiopters = focusState.focusDiopters,
-                            onUnlock = { viewModel.unlockFocus() },
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 48.dp),
-                        )
-                    }
-
-                    CameraStatusBannerHost(
-                        uiMessage = uiMessage,
-                        engineState = engineState,
-                        pendingCrash = pendingCrash,
-                        onDismissUiMessage = { viewModel.uiMessage.value = null },
-                        onDismissCrash = { viewModel.dismissPendingCrash() },
-                        onRetry = { viewModel.retryCameraStream() },
-                        onReport = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = if (focusState.locked) 84.dp else 48.dp),
-                    )
-                }
-
-                // Floating Translucent Lower Thumb Dock (100% of interactive buttons inside thumb arc)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ScrimDock)
-                        .border(1.dp, HairlineScrim, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AnimatedVisibility(
-                        visible = !isCine && filmStripExpanded,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        QuickFilmStrip(
-                            stocks = quickStripStocks,
-                            activeStockKey = settings.filmStockKey,
-                            isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
-                            previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
-                            onSelectStock = { viewModel.selectFilmStock(it.key) },
-                            onOpenAll = {
-                                filmStripExpanded = false
-                                activeSheet = ActiveSheet.FILM_SHELF
-                            },
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = zoomExpanded,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        ZoomSliderControl(
-                            topology = zoomTopology,
-                            currentZoom = uiZoomRatio,
-                            equivFocalMm = equivFocalMm,
-                            isRecording = isRecording,
-                            layoutMode = ZoomControlMode.COLLAPSIBLE_PILL,
-                            expanded = true,
-                            onExpandedChange = { zoomExpanded = it },
-                            onDragStateChange = { zoomDragging = it },
-                            onZoomDrag = { z -> viewModel.setZoomFromSlider(z, commitSensor = false) },
-                            onZoomCommit = { z -> viewModel.setZoomFromSlider(z, commitSensor = true) },
-                            onSelectOpticalStop = { stop -> viewModel.selectOpticalStop(stop) },
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = !zoomExpanded,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!isCine) {
-                                ModeIconSwitch(
-                                    captureMode = settings.captureMode,
-                                    isRecording = isRecording,
-                                    onSelect = selectCaptureMode,
-                                    keyWidth = 48.dp,
-                                    keyHeight = 48.dp,
-                                    gap = 4.dp,
-                                    iconSize = 20.dp,
-                                )
-                            } else {
-                                FocusPullRowControls(
-                                    focusAMarked = focusA != null,
-                                    focusBMarked = focusB != null,
-                                    onMarkA = { viewModel.markFocusA() },
-                                    onMarkB = { viewModel.markFocusB() },
-                                    onRunPull = { viewModel.runFocusPull((viewModel.proMoves.pullDurationS * 1000L).toLong()) },
-                                    compactDock = true,
-                                )
-                            }
-
-                            ZoomSliderControl(
-                                topology = zoomTopology,
-                                currentZoom = uiZoomRatio,
-                                equivFocalMm = equivFocalMm,
-                                isRecording = isRecording,
-                                layoutMode = ZoomControlMode.COLLAPSIBLE_PILL,
-                                expanded = false,
-                                onExpandedChange = { zoomExpanded = it },
-                                onDragStateChange = { zoomDragging = it },
-                                onZoomDrag = { z -> viewModel.setZoomFromSlider(z, commitSensor = false) },
-                                onZoomCommit = { z -> viewModel.setZoomFromSlider(z, commitSensor = true) },
-                                onSelectOpticalStop = { stop -> viewModel.selectOpticalStop(stop) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-
-                    PortraitBottomActionRow(
-                        captureMode = settings.captureMode,
-                        isCine = isCine,
-                        isRecording = isRecording,
-                        isCapturingPhoto = isCapturingPhoto,
-                        settings = settings,
-                        activeStock = activeStock,
-                        filmStripExpanded = filmStripExpanded,
-                        rollState = rollState,
-                        latestItem = galleryItems.firstOrNull { it.isDeveloped || !rollState.blindDevelopMode },
-                        activeSheet = activeSheet,
-                        onModeSelect = selectCaptureMode,
-                        onToggleFilmStrip = { filmStripExpanded = !filmStripExpanded },
-                        onOpenFilmShelf = { activeSheet = ActiveSheet.FILM_SHELF },
-                        onShutterOrRecord = {
-                            filmStripExpanded = false
-                            zoomExpanded = false
-                            if (isCine) viewModel.toggleRecording() else viewModel.captureStillPhoto()
-                        },
-                        onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
-                        onOpenQuickControls = {
-                            filmStripExpanded = false
-                            zoomExpanded = false
-                            activeSheet = if (activeSheet == ActiveSheet.QUICK_CONTROLS) ActiveSheet.NONE else ActiveSheet.QUICK_CONTROLS
-                        },
-                        onOpenStudio = {
-                            filmStripExpanded = false
-                            zoomExpanded = false
-                            activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
-                        },
-                    )
-                }
+                    },
+                    onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
+                    onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
+                    onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
+                    onExpandVernier = { zoomExpanded = it; zoomDragging = it },
+                    onShutterOrRecord = handleShutterOrRecord,
+                    onModeSelect = selectCaptureMode,
+                    onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                )
             }
         }
 
@@ -725,6 +509,518 @@ fun CameraScreen(viewModel: MainViewModel) {
                         .consumeSheetTaps(),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RangefinderTopDeck(
+    settings: CaptureSettings,
+    activeSensor: SensorInfo?,
+    liveIso: Int,
+    activeSheet: ActiveSheet,
+    compact: Boolean,
+    insetSides: WindowInsetsSides,
+    onIsoChange: (iso: Int?, commit: Boolean) -> Unit,
+    onOpenQuickControls: () -> Unit,
+    onOpenStudio: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(AnodizedDeckTop, Color(0xFF17181B))))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(insetSides)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 48.dp else 54.dp)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TopDeckBrassButton(
+                icon = MFilmIcons.Sliders,
+                contentDescription = "Optics, Exposure & Scopes",
+                active = activeSheet == ActiveSheet.QUICK_CONTROLS,
+                onClick = onOpenQuickControls,
+            )
+
+            BrassIsoRulerDial(
+                isAuto = settings.exposure.auto,
+                manualIso = settings.exposure.iso,
+                liveIso = liveIso,
+                isoMin = activeSensor?.isoMin ?: 50,
+                isoMax = activeSensor?.isoMax ?: 3200,
+                onIsoChange = onIsoChange,
+                height = if (compact) 38.dp else 44.dp,
+                modifier = Modifier.width(if (compact) 178.dp else 196.dp),
+            )
+
+            TopDeckBrassButton(
+                icon = MFilmIcons.Settings,
+                contentDescription = "Roll, Hardware & Settings",
+                active = activeSheet == ActiveSheet.STUDIO_SETTINGS,
+                onClick = onOpenStudio,
+            )
+        }
+        MachinedSeamDivider()
+    }
+}
+
+@Composable
+private fun TopDeckBrassButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(SpecPillRadius))
+            .background(if (active) Color(0x33D4AC63) else Color.Transparent)
+            .border(
+                width = if (active) 1.dp else 0.dp,
+                color = if (active) BrassMid.copy(alpha = 0.7f) else Color.Transparent,
+                shape = RoundedCornerShape(SpecPillRadius),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) BrassHighlight else BrassMid,
+            modifier = Modifier.size(23.dp),
+        )
+    }
+}
+
+@Composable
+private fun RangefinderViewfinderAperture(
+    viewModel: MainViewModel,
+    previewOpen: Boolean,
+    settings: CaptureSettings,
+    isCine: Boolean,
+    isRecording: Boolean,
+    flashActive: Boolean,
+    focusState: FocusPointState,
+    scopeConfigWaveform: Boolean,
+    waveform: com.cinemacamera.domain.WaveformData?,
+    audioLevels: FloatArray,
+    focusAMarked: Boolean,
+    focusBMarked: Boolean,
+    filmStripExpanded: Boolean,
+    zoomExpanded: Boolean,
+    activeSheet: ActiveSheet,
+    feedbackOpen: Boolean,
+    quickStripStocks: List<FilmStock>,
+    zoomTopology: com.cinemacamera.app.OpticalZoomMapper.ZoomTopology,
+    uiZoomRatio: Float,
+    equivFocalMm: Int,
+    uiMessage: String?,
+    engineState: com.cinemacamera.domain.EngineState,
+    pendingCrash: com.cinemacamera.app.diagnostics.CrashRecord?,
+    insetSides: WindowInsetsSides,
+    isLandscape: Boolean,
+    onDismissQuickDrawers: () -> Unit,
+    onDismissBannerUi: () -> Unit,
+    onDismissCrash: () -> Unit,
+    onRetryStream: () -> Unit,
+    onReportIssue: (String?, com.cinemacamera.app.diagnostics.CrashRecord?) -> Unit,
+    onOpenQuickControls: () -> Unit,
+    onOpenFilmShelf: () -> Unit,
+    onZoomDragState: (Boolean) -> Unit,
+    onZoomExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.background(ViewfinderGlass)) {
+        if (previewOpen) {
+            ViewfinderPreviewLayer(
+                viewModel = viewModel,
+                guideAspect = settings.guideAspect,
+                flashActive = flashActive,
+                isRecording = isRecording,
+                focusState = focusState,
+                evBias = settings.filmPushEv,
+                onTapFocus = { nx, ny, w, h, lock ->
+                    viewModel.tapToFocus(nx, ny, w, h, lock)
+                },
+            )
+        }
+
+        if (activeSheet == ActiveSheet.NONE && !feedbackOpen && (filmStripExpanded || zoomExpanded)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onDismissQuickDrawers,
+                    ),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(insetSides)),
+        ) {
+            // Top-End optical monitoring scopes: hidden in STILL unless enabled via Sliders; active in CINE.
+            val scopeModifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 10.dp, end = 10.dp)
+            if (isLandscape) {
+                Row(
+                    modifier = scopeModifier,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (isCine) {
+                        VuMeter(
+                            levels = audioLevels,
+                            compact = true,
+                            modifier = Modifier.width(74.dp).height(44.dp),
+                        )
+                    }
+                    if (scopeConfigWaveform) {
+                        WaveformOverlay(
+                            data = waveform,
+                            compact = true,
+                            onClick = onOpenQuickControls,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = scopeModifier,
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (scopeConfigWaveform) {
+                        WaveformOverlay(
+                            data = waveform,
+                            compact = true,
+                            onClick = onOpenQuickControls,
+                        )
+                    }
+                    if (isCine) {
+                        VuMeter(
+                            levels = audioLevels,
+                            compact = true,
+                            modifier = Modifier.width(96.dp),
+                        )
+                    }
+                }
+            }
+
+            if (focusState.locked) {
+                AfLockBadge(
+                    focusDiopters = focusState.focusDiopters,
+                    onUnlock = { viewModel.unlockFocus() },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp),
+                )
+            }
+
+            CameraStatusBannerHost(
+                uiMessage = uiMessage,
+                engineState = engineState,
+                pendingCrash = pendingCrash,
+                onDismissUiMessage = onDismissBannerUi,
+                onDismissCrash = onDismissCrash,
+                onRetry = onRetryStream,
+                onReport = onReportIssue,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (focusState.locked) 46.dp else 10.dp),
+            )
+
+            if (isCine) {
+                FocusPullRowControls(
+                    focusAMarked = focusAMarked,
+                    focusBMarked = focusBMarked,
+                    onMarkA = { viewModel.markFocusA() },
+                    onMarkB = { viewModel.markFocusB() },
+                    onRunPull = { viewModel.runFocusPull((viewModel.proMoves.pullDurationS * 1000L).toLong()) },
+                    translucent = true,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 10.dp)
+                        .widthIn(min = 152.dp, max = 212.dp),
+                )
+            }
+
+            // Translucent floating Quick Film Strip drawer OR Vernier Zoom Strip
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = !isCine && filmStripExpanded,
+                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DeckFill)
+                            .border(1.dp, BrassDim.copy(alpha = 0.72f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                    ) {
+                        QuickFilmStrip(
+                            stocks = quickStripStocks,
+                            activeStockKey = settings.filmStockKey,
+                            isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
+                            previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
+                            onSelectStock = { viewModel.selectFilmStock(it.key) },
+                            onOpenAll = onOpenFilmShelf,
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = zoomExpanded,
+                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DeckFill)
+                            .border(1.dp, BrassDim.copy(alpha = 0.72f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        ZoomSliderControl(
+                            topology = zoomTopology,
+                            currentZoom = uiZoomRatio,
+                            equivFocalMm = equivFocalMm,
+                            isRecording = isRecording,
+                            layoutMode = ZoomControlMode.COLLAPSIBLE_PILL,
+                            expanded = true,
+                            onExpandedChange = onZoomExpandedChange,
+                            onDragStateChange = onZoomDragState,
+                            onZoomDrag = { z -> viewModel.setZoomFromSlider(z, commitSensor = false) },
+                            onZoomCommit = { z -> viewModel.setZoomFromSlider(z, commitSensor = true) },
+                            onSelectOpticalStop = { stop -> viewModel.selectOpticalStop(stop) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortraitRangefinderChassis(
+    captureMode: CaptureMode,
+    isCine: Boolean,
+    isRecording: Boolean,
+    isCapturingPhoto: Boolean,
+    settings: CaptureSettings,
+    activeStock: FilmStock?,
+    filmStripExpanded: Boolean,
+    rollState: RollState,
+    darkroomThumb: Bitmap?,
+    zoomTopology: com.cinemacamera.app.OpticalZoomMapper.ZoomTopology,
+    uiZoomRatio: Float,
+    equivFocalMm: Int,
+    onToggleFilmOrShelf: () -> Unit,
+    onZoomDrag: (Float) -> Unit,
+    onZoomCommit: (Float) -> Unit,
+    onSelectOpticalStop: (com.cinemacamera.app.OpticalZoomMapper.OpticalStop) -> Unit,
+    onExpandVernier: (Boolean) -> Unit,
+    onShutterOrRecord: () -> Unit,
+    onModeSelect: (CaptureMode) -> Unit,
+    onOpenGallery: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(AnodizedDeckMid, AnodizedDeckLow)))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(174.dp),
+        ) {
+            val shutterSize = if (maxWidth < 368.dp) 74.dp else 80.dp
+            val sideSpace = ((maxWidth - shutterSize) * 0.5f - 18.dp).coerceAtLeast(100.dp)
+            val canisterW = 92.dp.coerceAtMost(sideSpace)
+            val focalW = sideSpace.coerceIn(112.dp, 138.dp)
+            val seamY = 92.dp
+            val shutterTop = seamY - shutterSize * 0.5f
+
+            // Tier 1 / Tier 2 lower chassis deck separator
+            MachinedSeamDivider(
+                modifier = Modifier.padding(top = seamY),
+            )
+
+            // Tier 1 Left: 35mm FILM canister slot
+            FilmCanisterButton(
+                settings = settings,
+                activeStock = activeStock,
+                rollState = rollState,
+                expanded = filmStripExpanded,
+                onClick = onToggleFilmOrShelf,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 8.dp)
+                    .size(width = canisterW, height = 78.dp),
+            )
+
+            // Tier 1 Right: Mechanical focal-length selector (Real Device Lenses)
+            FocalTrackWindow(
+                topology = zoomTopology,
+                currentZoom = uiZoomRatio,
+                equivFocalMm = equivFocalMm,
+                onZoomDrag = onZoomDrag,
+                onZoomCommit = onZoomCommit,
+                onSelectOpticalStop = onSelectOpticalStop,
+                onExpandVernier = onExpandVernier,
+                windowHeight = 38.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 14.dp, top = 21.dp)
+                    .width(focalW),
+            )
+
+            // Tier 2 Left: STILL / CINE mechanical rocker
+            MechanicalModeToggle(
+                captureMode = captureMode,
+                isRecording = isRecording,
+                onSelect = onModeSelect,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 14.dp),
+            )
+
+            // Tier 2 Right: 35mm DARKROOM slide frame
+            DarkroomSlideThumb(
+                thumbBitmap = darkroomThumb,
+                rollState = rollState,
+                onClick = onOpenGallery,
+                width = 74.dp,
+                height = 54.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 12.dp),
+            )
+
+            // Center Knurled Shutter / CINE Record Plunger straddling the horizontal seam
+            KnurledShutterButton(
+                isCine = isCine,
+                isRecording = isRecording,
+                busy = isCapturingPhoto,
+                onClick = onShutterOrRecord,
+                buttonSize = shutterSize,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = shutterTop),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LandscapeRangefinderGrip(
+    captureMode: CaptureMode,
+    isCine: Boolean,
+    isRecording: Boolean,
+    isCapturingPhoto: Boolean,
+    settings: CaptureSettings,
+    activeStock: FilmStock?,
+    filmStripExpanded: Boolean,
+    rollState: RollState,
+    darkroomThumb: Bitmap?,
+    zoomTopology: com.cinemacamera.app.OpticalZoomMapper.ZoomTopology,
+    uiZoomRatio: Float,
+    equivFocalMm: Int,
+    onToggleFilmOrShelf: () -> Unit,
+    onZoomDrag: (Float) -> Unit,
+    onZoomCommit: (Float) -> Unit,
+    onSelectOpticalStop: (com.cinemacamera.app.OpticalZoomMapper.OpticalStop) -> Unit,
+    onExpandVernier: (Boolean) -> Unit,
+    onShutterOrRecord: () -> Unit,
+    onModeSelect: (CaptureMode) -> Unit,
+    onOpenGallery: () -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxHeight()
+            .background(Brush.verticalGradient(listOf(AnodizedDeckMid, AnodizedDeckLow)))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom)),
+    ) {
+        val compactH = maxHeight < 365.dp
+        val canisterH = if (compactH) 68.dp else 74.dp
+        val shutterSize = if (compactH) 62.dp else 68.dp
+        val darkroomH = if (compactH) 46.dp else 52.dp
+
+        Column(
+            modifier = Modifier
+                .width(128.dp)
+                .fillMaxHeight()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            FilmCanisterButton(
+                settings = settings,
+                activeStock = activeStock,
+                rollState = rollState,
+                expanded = filmStripExpanded,
+                onClick = onToggleFilmOrShelf,
+                modifier = Modifier.size(width = 86.dp, height = canisterH),
+            )
+
+            MachinedSeamDivider()
+
+            FocalTrackWindow(
+                topology = zoomTopology,
+                currentZoom = uiZoomRatio,
+                equivFocalMm = equivFocalMm,
+                onZoomDrag = onZoomDrag,
+                onZoomCommit = onZoomCommit,
+                onSelectOpticalStop = onSelectOpticalStop,
+                onExpandVernier = onExpandVernier,
+                windowHeight = 34.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            MachinedSeamDivider()
+
+            KnurledShutterButton(
+                isCine = isCine,
+                isRecording = isRecording,
+                busy = isCapturingPhoto,
+                onClick = onShutterOrRecord,
+                buttonSize = shutterSize,
+            )
+
+            MachinedSeamDivider()
+
+            MechanicalModeToggle(
+                captureMode = captureMode,
+                isRecording = isRecording,
+                onSelect = onModeSelect,
+            )
+
+            DarkroomSlideThumb(
+                thumbBitmap = darkroomThumb,
+                rollState = rollState,
+                onClick = onOpenGallery,
+                width = 76.dp,
+                height = darkroomH,
+            )
         }
     }
 }
@@ -867,7 +1163,7 @@ private fun ViewfinderPreviewLayer(
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(flashAlpha)
-                    .border(3.dp, TextPrimary),
+                    .border(3.dp, InkEngraved),
             )
         }
 
@@ -875,12 +1171,15 @@ private fun ViewfinderPreviewLayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .border(2.dp, FilmVermilion.copy(alpha = 0.72f)),
+                    .border(2.dp, RecSignalRed.copy(alpha = 0.72f)),
             )
         }
     }
 }
 
+/**
+ * Circular split-rangefinder optical reticle with Vivo-style vertical Sun EV compensation track.
+ */
 @Composable
 private fun TapFocusReticleOverlay(
     focusState: FocusPointState,
@@ -889,22 +1188,33 @@ private fun TapFocusReticleOverlay(
     showEvRail: Boolean,
     surfaceSize: IntSize,
 ) {
-    val reticleVisible = focusState.status != AfPointStatus.CONTINUOUS
-    val visible = (reticleVisible || showEvRail) && surfaceSize.width > 0 && surfaceSize.height > 0
-    if (!visible) return
+    if (surfaceSize.width <= 0 || surfaceSize.height <= 0) return
 
-    val reticleSizeDp = 64.dp
+    val atRest = focusState.status == AfPointStatus.CONTINUOUS && !evDragging && !showEvRail
+    val targetNormX = if (focusState.status == AfPointStatus.CONTINUOUS) 0.5f else focusState.normX.coerceIn(0f, 1f)
+    val targetNormY = if (focusState.status == AfPointStatus.CONTINUOUS) 0.5f else focusState.normY.coerceIn(0f, 1f)
+
+    val animNormX by animateFloatAsState(
+        targetValue = targetNormX,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "reticleNormX",
+    )
+    val animNormY by animateFloatAsState(
+        targetValue = targetNormY,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "reticleNormY",
+    )
+
+    val reticleSizeDp = 76.dp
     val density = LocalDensity.current
     val reticlePx = with(density) { reticleSizeDp.toPx() }
     val halfPx = reticlePx * 0.5f
-    val rawCx = focusState.normX.coerceIn(0f, 1f) * surfaceSize.width
-    val rawCy = focusState.normY.coerceIn(0f, 1f) * surfaceSize.height
-    val cx = rawCx.coerceIn(halfPx, (surfaceSize.width - halfPx).coerceAtLeast(halfPx))
-    val cy = rawCy.coerceIn(halfPx, (surfaceSize.height - halfPx).coerceAtLeast(halfPx))
+    val cx = (animNormX * surfaceSize.width).coerceIn(halfPx, (surfaceSize.width - halfPx).coerceAtLeast(halfPx))
+    val cy = (animNormY * surfaceSize.height).coerceIn(halfPx, (surfaceSize.height - halfPx).coerceAtLeast(halfPx))
 
     val pulseScale by animateFloatAsState(
         targetValue = when (focusState.status) {
-            AfPointStatus.SEARCHING -> 1.18f
+            AfPointStatus.SEARCHING -> 1.14f
             AfPointStatus.LOCKED -> 0.94f
             else -> 1.0f
         },
@@ -916,10 +1226,11 @@ private fun TapFocusReticleOverlay(
     )
 
     val strokeColor = when (focusState.status) {
-        AfPointStatus.LOCKED -> FilmAmber
+        AfPointStatus.LOCKED -> BrassHighlight
         AfPointStatus.FOCUSED -> LiveGreen
-        AfPointStatus.FAILED -> FilmVermilion
-        else -> FilmAmber
+        AfPointStatus.FAILED -> RecSignalRed
+        AfPointStatus.SEARCHING -> BrassHighlight
+        AfPointStatus.CONTINUOUS -> if (atRest) InkEngraved.copy(alpha = 0.72f) else BrassHighlight
     }
 
     val placeRailOnLeft = cx > surfaceSize.width * 0.78f
@@ -930,71 +1241,75 @@ private fun TapFocusReticleOverlay(
         (ExposureCompensationMapper.MAX_EV - ExposureCompensationMapper.MIN_EV)).coerceIn(0f, 1f)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (reticleVisible || evDragging) {
-            Column(
-                modifier = Modifier.offset {
-                    IntOffset(
-                        x = (cx - halfPx).toInt(),
-                        y = (cy - halfPx).toInt(),
-                    )
-                },
-                horizontalAlignment = Alignment.CenterHorizontally,
+        Column(
+            modifier = Modifier.offset {
+                IntOffset(
+                    x = (cx - halfPx).toInt(),
+                    y = (cy - halfPx).toInt(),
+                )
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .size(reticleSizeDp)
+                    .scale(pulseScale),
             ) {
-                Canvas(
+                val r = size.minDimension * 0.44f
+                val midX = size.width * 0.5f
+                val midY = size.height * 0.5f
+                val ringStroke = 1.4.dp.toPx()
+                val tickIn = 5.dp.toPx()
+                val tickOut = 5.dp.toPx()
+                val crossArm = 7.dp.toPx()
+
+                // Circular rangefinder ring
+                drawCircle(
+                    color = strokeColor,
+                    radius = r,
+                    center = Offset(midX, midY),
+                    style = Stroke(width = ringStroke),
+                )
+                // 4 cardinal compass rangefinder ticks
+                drawLine(strokeColor, Offset(midX, midY - r - tickOut), Offset(midX, midY - r + tickIn), strokeWidth = ringStroke, cap = StrokeCap.Round)
+                drawLine(strokeColor, Offset(midX, midY + r - tickIn), Offset(midX, midY + r + tickOut), strokeWidth = ringStroke, cap = StrokeCap.Round)
+                drawLine(strokeColor, Offset(midX - r - tickOut, midY), Offset(midX - r + tickIn, midY), strokeWidth = ringStroke, cap = StrokeCap.Round)
+                drawLine(strokeColor, Offset(midX + r - tickIn, midY), Offset(midX + r + tickOut, midY), strokeWidth = ringStroke, cap = StrokeCap.Round)
+                // Split center optical crosshair
+                drawLine(strokeColor, Offset(midX - crossArm, midY), Offset(midX + crossArm, midY), strokeWidth = ringStroke)
+                drawLine(strokeColor, Offset(midX, midY - crossArm), Offset(midX, midY + crossArm), strokeWidth = ringStroke)
+                if (focusState.status == AfPointStatus.LOCKED) {
+                    drawCircle(color = BrassHighlight, radius = 2.5.dp.toPx(), center = Offset(midX, midY))
+                }
+            }
+
+            val tag = when (focusState.status) {
+                AfPointStatus.LOCKED -> "AF LOCK"
+                AfPointStatus.FOCUSED -> "AF"
+                AfPointStatus.SEARCHING -> "..."
+                AfPointStatus.FAILED -> "AF"
+                AfPointStatus.CONTINUOUS -> if (evDragging) "EV" else ""
+            }
+            if (tag.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
                     modifier = Modifier
-                        .size(reticleSizeDp)
-                        .scale(pulseScale),
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(GaugeWellBg.copy(alpha = 0.85f))
+                        .border(0.75.dp, strokeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    val w = size.width
-                    val h = size.height
-                    val arm = w * 0.24f
-                    val stroke = 2.dp.toPx()
-                    val corners = listOf(
-                        Triple(Offset(0f, 0f), Offset(arm, 0f), Offset(0f, arm)),
-                        Triple(Offset(w, 0f), Offset(w - arm, 0f), Offset(w, arm)),
-                        Triple(Offset(0f, h), Offset(arm, h), Offset(0f, h - arm)),
-                        Triple(Offset(w, h), Offset(w - arm, h), Offset(w, h - arm)),
-                    )
-                    corners.forEach { (corner, hEnd, vEnd) ->
-                        drawLine(strokeColor, corner, hEnd, strokeWidth = stroke, cap = StrokeCap.Round)
-                        drawLine(strokeColor, corner, vEnd, strokeWidth = stroke, cap = StrokeCap.Round)
-                    }
                     if (focusState.status == AfPointStatus.LOCKED) {
-                        drawCircle(
-                            color = strokeColor.copy(alpha = 0.85f),
-                            radius = 2.5.dp.toPx(),
-                            center = Offset(w * 0.5f, h * 0.5f),
+                        Icon(
+                            imageVector = MFilmIcons.Lock,
+                            contentDescription = null,
+                            tint = strokeColor,
+                            modifier = Modifier.size(10.dp),
                         )
                     }
-                }
-                val tag = when (focusState.status) {
-                    AfPointStatus.LOCKED -> "AF LOCK"
-                    AfPointStatus.FOCUSED -> "AF"
-                    AfPointStatus.SEARCHING -> "..."
-                    AfPointStatus.FAILED -> "AF"
-                    AfPointStatus.CONTINUOUS -> if (evDragging) "EV" else ""
-                }
-                if (tag.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xBB0D0E11))
-                            .border(0.75.dp, strokeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        if (focusState.status == AfPointStatus.LOCKED) {
-                            Icon(
-                                imageVector = MFilmIcons.Lock,
-                                contentDescription = null,
-                                tint = strokeColor,
-                                modifier = Modifier.size(10.dp),
-                            )
-                        }
-                        MonoText(tag, color = strokeColor, size = 9, weight = FontWeight.Bold)
-                    }
+                    MonoText(tag, color = strokeColor, size = 9, weight = FontWeight.Bold)
                 }
             }
         }
@@ -1003,10 +1318,11 @@ private fun TapFocusReticleOverlay(
             val railOffsetX = if (placeRailOnLeft) {
                 (cx - halfPx - railWidthPx - with(density) { 8.dp.toPx() }).coerceAtLeast(with(density) { 8.dp.toPx() })
             } else {
-                (cx + halfPx + with(density) { 10.dp.toPx() }).coerceAtMost((surfaceSize.width - railWidthPx).coerceAtLeast(0f))
+                (cx + halfPx + with(density) { 8.dp.toPx() }).coerceAtMost((surfaceSize.width - railWidthPx).coerceAtLeast(0f))
             }
+            val topPadPx = with(density) { 12.dp.toPx() }
             val railOffsetY = (cy - trackHeightPx * 0.5f)
-                .coerceIn(with(density) { 12.dp.toPx() }, (surfaceSize.height - trackHeightPx - with(density) { 28.dp.toPx() }).coerceAtLeast(0f))
+                .coerceIn(topPadPx, (surfaceSize.height - trackHeightPx - with(density) { 28.dp.toPx() }).coerceAtLeast(topPadPx))
 
             Column(
                 modifier = Modifier.offset {
@@ -1027,23 +1343,22 @@ private fun TapFocusReticleOverlay(
                         val usableH = (size.height - padV * 2f).coerceAtLeast(1f)
                         val sunY = padV + (1f - evNorm) * usableH
                         val midY = padV + usableH * 0.5f
-                        // Track line above & below sun knob (Vivo camera style)
                         drawLine(
-                            color = Color.White.copy(alpha = if (evDragging) 0.55f else 0.34f),
+                            color = InkEngraved.copy(alpha = if (evDragging) 0.58f else 0.34f),
                             start = Offset(centerX, padV),
                             end = Offset(centerX, (sunY - 12.dp.toPx()).coerceAtLeast(padV)),
                             strokeWidth = 1.5.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
                         drawLine(
-                            color = FilmAmber.copy(alpha = if (evDragging) 0.9f else 0.65f),
+                            color = BrassHighlight.copy(alpha = if (evDragging) 0.92f else 0.68f),
                             start = Offset(centerX, (sunY + 12.dp.toPx()).coerceAtMost(size.height - padV)),
                             end = Offset(centerX, size.height - padV),
                             strokeWidth = 1.5.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
                         drawCircle(
-                            color = FilmAmber.copy(alpha = 0.7f),
+                            color = BrassMid.copy(alpha = 0.72f),
                             radius = 2.dp.toPx(),
                             center = Offset(centerX, midY),
                         )
@@ -1057,7 +1372,7 @@ private fun TapFocusReticleOverlay(
                     Icon(
                         imageVector = MFilmIcons.Sun,
                         contentDescription = "Exposure Compensation",
-                        tint = FilmAmber,
+                        tint = BrassHighlight,
                         modifier = Modifier
                             .offset { IntOffset(0, sunIconY.toInt()) }
                             .size(20.dp),
@@ -1068,13 +1383,13 @@ private fun TapFocusReticleOverlay(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xCC0D0E11))
-                            .border(0.75.dp, FilmAmber.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                            .background(GaugeWellBg.copy(alpha = 0.88f))
+                            .border(0.75.dp, BrassMid.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                     ) {
                         MonoText(
                             text = String.format(Locale.US, "%+.1f EV", evBias),
-                            color = FilmAmber,
+                            color = BrassHighlight,
                             size = 9,
                             weight = FontWeight.Bold,
                         )
@@ -1102,8 +1417,8 @@ private fun AfLockBadge(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(SpecPillRadius))
-            .background(Color(0xDD14161A))
-            .border(1.dp, FilmAmber.copy(alpha = 0.85f), RoundedCornerShape(SpecPillRadius))
+            .background(GaugeWellBg.copy(alpha = 0.88f))
+            .border(1.dp, BrassMid.copy(alpha = 0.85f), RoundedCornerShape(SpecPillRadius))
             .clickable(onClick = onUnlock)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1112,299 +1427,11 @@ private fun AfLockBadge(
         Icon(
             imageVector = MFilmIcons.Lock,
             contentDescription = "Focus Locked — tap to unlock",
-            tint = FilmAmber,
+            tint = BrassHighlight,
             modifier = Modifier.size(12.dp),
         )
-        MonoText(label, color = FilmAmber, size = 10, weight = FontWeight.Bold)
-        MonoText("UNLOCK", color = TextDim, size = 9, weight = FontWeight.Medium)
-    }
-}
-
-/**
- * Icon-only STILL (`Camera`) vs CINE (`Video`) switcher built with Lucide vector paths.
- */
-@Composable
-private fun ModeIconSwitch(
-    captureMode: CaptureMode,
-    isRecording: Boolean,
-    onSelect: (CaptureMode) -> Unit,
-    keyWidth: Dp = 48.dp,
-    keyHeight: Dp = 48.dp,
-    gap: Dp = 4.dp,
-    iconSize: Dp = 20.dp,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ModeIconKey(
-            icon = MFilmIcons.StillCamera,
-            contentDescription = "Still Photography Mode",
-            selected = captureMode == CaptureMode.PHOTO,
-            accent = FilmAmber,
-            enabled = !isRecording,
-            width = keyWidth,
-            height = keyHeight,
-            iconSize = iconSize,
-            onClick = { onSelect(CaptureMode.PHOTO) },
-        )
-        ModeIconKey(
-            icon = MFilmIcons.CineCamera,
-            contentDescription = "Cinema Video Mode",
-            selected = captureMode == CaptureMode.VIDEO,
-            accent = SpecRedText,
-            enabled = !isRecording,
-            width = keyWidth,
-            height = keyHeight,
-            iconSize = iconSize,
-            onClick = { onSelect(CaptureMode.VIDEO) },
-        )
-    }
-}
-
-@Composable
-private fun ModeIconKey(
-    icon: ImageVector,
-    contentDescription: String,
-    selected: Boolean,
-    accent: Color,
-    enabled: Boolean,
-    width: Dp,
-    height: Dp,
-    iconSize: Dp,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(SpecPillRadius)
-    val bg = if (selected) ElevatedSurface else CardSurface.copy(alpha = 0.72f)
-    val borderColor = if (selected) accent else HairlineRule
-    val tint = when {
-        selected -> accent
-        !enabled -> TextFaint
-        else -> TextDim
-    }
-    Box(
-        modifier = Modifier
-            .size(width = width, height = height)
-            .clip(shape)
-            .background(bg)
-            .border(width = if (selected) 1.2.dp else 1.dp, color = borderColor, shape = shape)
-            .clickable(enabled = enabled, role = Role.Tab, onClick = onClick)
-            .semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(iconSize),
-        )
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(accent),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StillMeterBadge(
-    settings: CaptureSettings,
-    rollState: RollState,
-    deviceHealth: DeviceHealth,
-    stats: StreamStats,
-    equivFocalMm: Int,
-    modifier: Modifier = Modifier,
-) {
-    val aspectLabel = AspectGuide.fromRatio(settings.guideAspect).label
-    val evStr = String.format(Locale.US, "%+.1f EV", settings.filmPushEv)
-    val afStr = if (settings.focusDiopters < 0f) "AF" else "MF"
-    val expTag = if (settings.exposure.auto) {
-        "AUTO $afStr"
-    } else {
-        val ns = settings.exposure.effectiveShutterNs(settings.fps).coerceAtLeast(1L)
-        val denom = (1_000_000_000.0 / ns).toInt().coerceAtLeast(1)
-        "1/$denom · ISO ${settings.exposure.iso} · $afStr"
-    }
-    val extraTag = when {
-        rollState.enabled -> " · #${rollState.rollNumber} ${rollState.frameCount}/${rollState.capacity}"
-        deviceHealth.thermalStatus != "OK" -> " · ${deviceHealth.thermalStatus}"
-        stats.fps > 1f -> " · ${equivFocalMm}mm"
-        else -> ""
-    }
-    val shape = RoundedCornerShape(4.dp)
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(ScrimHud)
-            .border(1.dp, HairlineScrim, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MonoText(aspectLabel, color = TextPrimary, size = 10, weight = FontWeight.Bold)
-        MonoText("·", color = TextFaint, size = 10)
-        MonoText(
-            text = evStr,
-            color = if (settings.filmPushEv != 0f) FilmAmber else TextDim,
-            size = 10,
-            weight = FontWeight.Bold,
-        )
-        MonoText("·", color = TextFaint, size = 10)
-        MonoText("$expTag$extraTag", color = TextPrimary, size = 10, weight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun CineTelemetryBadge(
-    settings: CaptureSettings,
-    isRecording: Boolean,
-    timecodeText: String,
-    slateInfo: SlateInfo,
-    deviceHealth: DeviceHealth,
-    compactSingleLine: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val shutterText = remember(settings.exposure, settings.fps) {
-        val ns = settings.exposure.effectiveShutterNs(settings.fps).coerceAtLeast(1L)
-        val denom = (1_000_000_000.0 / ns).toInt().coerceAtLeast(1)
-        if (settings.exposure.shutterNs == 0L) "${settings.exposure.shutterAngle.toInt()}°" else "1/$denom"
-    }
-    val isoText = if (settings.exposure.auto) "AUTO" else "ISO ${settings.exposure.iso}"
-    val focusText = remember(settings.focusDiopters) {
-        when {
-            settings.focusDiopters < 0f -> "C-AF"
-            settings.focusDiopters <= 0.05f -> "INF"
-            else -> String.format(Locale.US, "%.1fm", 1f / settings.focusDiopters)
-        }
-    }
-    val codecText = if (settings.outputMode.name == "CINEMA_DNG") "CDNG" else if (settings.codec.name == "HEVC") "HEVC" else "AVC"
-    val storageText = if (deviceHealth.freeStorageGb > 0f) "${deviceHealth.freeStorageGb.toInt()}G" else "${settings.bitrateMbps}M"
-    val shape = RoundedCornerShape(SpecPillRadius)
-    val borderColor = if (isRecording) FilmVermilion else FilmVermilion.copy(alpha = 0.65f)
-
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(ScrimHud)
-            .border(1.dp, borderColor, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        if (compactSingleLine) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isRecording) FilmVermilion else TextFaint),
-                )
-                MonoText(
-                    text = "$timecodeText · ${settings.fps}P · $shutterText · $isoText · $focusText · $codecText $storageText",
-                    color = TextPrimary,
-                    size = 10,
-                    weight = FontWeight.Bold,
-                )
-            }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isRecording) FilmVermilion else TextFaint),
-                )
-                MonoText(
-                    text = "${if (isRecording) "REC " else ""}$timecodeText · ${slateInfo.roll} T${slateInfo.take}",
-                    color = if (isRecording) SpecRedText else TextPrimary,
-                    size = 10,
-                    weight = FontWeight.Bold,
-                )
-            }
-            MonoText(
-                text = "${settings.fps}P · $shutterText · $isoText · $focusText · $codecText $storageText",
-                color = TextDim,
-                size = 9,
-                weight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActiveFilmSwatchButton(
-    settings: CaptureSettings,
-    activeStock: FilmStock?,
-    expanded: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isFilm = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK && activeStock != null
-    val bg = if (isFilm) parseHexColor(activeStock!!.badge.bgHex, CardSurface) else ElevatedSurface
-    val accent = if (isFilm) parseHexColor(activeStock!!.badge.accentHex, FilmAmber) else LiveGreen
-    val fg = contrastForegroundFor(bg)
-    val shortTitle = if (isFilm) {
-        activeStock!!.name.uppercase()
-            .replace("CINESTILL ", "")
-            .replace("FUJICHROME ", "")
-            .replace("KODAK ", "")
-            .replace(Regex("\\s+\\d{2,4}$"), "")
-    } else {
-        settings.logProfile.name.take(7)
-    }
-    val subLine = if (isFilm) {
-        val push = if (settings.filmPushEv == 0f) "" else String.format(Locale.US, " · %+.0f", settings.filmPushEv)
-        "${activeStock!!.boxIso}$push"
-    } else {
-        "LOG"
-    }
-    val shape = RoundedCornerShape(SpecPillRadius)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(bg)
-            .border(width = if (expanded) 1.5.dp else 1.dp, color = accent, shape = shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Active Film Look $shortTitle, tap to expand film strip" },
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(accent),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            FilmTitleText(
-                text = shortTitle,
-                color = fg,
-                size = 11,
-                weight = FontWeight.Bold,
-                maxLines = 1,
-            )
-            MonoText(
-                text = subLine,
-                color = fg.copy(alpha = 0.85f),
-                size = 8,
-                weight = FontWeight.Bold,
-            )
-        }
+        MonoText(label, color = BrassHighlight, size = 10, weight = FontWeight.Bold)
+        MonoText("UNLOCK", color = InkMuted, size = 9, weight = FontWeight.Medium)
     }
 }
 
@@ -1426,7 +1453,7 @@ private fun QuickFilmStrip(
         items(stocks, key = { it.key }) { stock ->
             val selected = isFilmPipeline && stock.key == activeStockKey
             val bg = parseHexColor(stock.badge.bgHex, CardSurface)
-            val accent = parseHexColor(stock.badge.accentHex, FilmAmber)
+            val accent = parseHexColor(stock.badge.accentHex, BrassMid)
             val fg = contrastForegroundFor(bg)
             val shape = RoundedCornerShape(SpecCellRadius)
             val previewBmp by produceState<Bitmap?>(initialValue = null, key1 = stock.key) {
@@ -1440,7 +1467,7 @@ private fun QuickFilmStrip(
                     .background(if (selected) bg else CardSurface)
                     .border(
                         width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) accent else HairlineRule,
+                        color = if (selected) BrassHighlight else GaugeWellEdge,
                         shape = shape,
                     )
                     .clickable { onSelectStock(stock) },
@@ -1449,7 +1476,7 @@ private fun QuickFilmStrip(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .background(if (selected) accent else HairlineRule),
+                        .background(if (selected) accent else GaugeWellEdge),
                 )
                 Box(
                     modifier = Modifier
@@ -1469,7 +1496,7 @@ private fun QuickFilmStrip(
                 Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
                     FilmTitleText(
                         text = stock.name.uppercase(),
-                        color = if (selected) fg else TextPrimary,
+                        color = if (selected) fg else InkEngraved,
                         size = 10,
                         weight = FontWeight.Bold,
                     )
@@ -1489,7 +1516,7 @@ private fun QuickFilmStrip(
                     .defaultMinSize(minWidth = 58.dp, minHeight = 78.dp)
                     .clip(shape)
                     .background(ElevatedSurface)
-                    .border(1.dp, FilmAmber.copy(alpha = 0.65f), shape)
+                    .border(1.dp, BrassMid.copy(alpha = 0.72f), shape)
                     .clickable(onClick = onOpenAll)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1498,10 +1525,10 @@ private fun QuickFilmStrip(
                 Icon(
                     imageVector = MFilmIcons.FilmRoll,
                     contentDescription = "All 68 Film Stocks",
-                    tint = FilmAmber,
+                    tint = BrassHighlight,
                     modifier = Modifier.size(16.dp),
                 )
-                MonoText("68", color = FilmAmber, size = 11, weight = FontWeight.Bold)
+                MonoText("68", color = BrassHighlight, size = 11, weight = FontWeight.Bold)
             }
         }
     }
@@ -1515,11 +1542,10 @@ private fun FocusPullRowControls(
     onMarkB: () -> Unit,
     onRunPull: () -> Unit,
     modifier: Modifier = Modifier,
-    compactDock: Boolean = false,
     translucent: Boolean = false,
 ) {
     val bg = if (translucent) ScrimDock else CardSurface
-    val border = if (translucent) HairlineScrim else HairlineRule
+    val border = if (translucent) BrassDim.copy(alpha = 0.65f) else HairlineRule
     Row(
         modifier = modifier
             .height(48.dp)
@@ -1528,15 +1554,13 @@ private fun FocusPullRowControls(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val btnW = if (compactDock) 36.dp else 44.dp
-        MarkFocusButton("A", focusAMarked, onMarkA, Modifier.size(width = btnW, height = 40.dp))
-        MarkFocusButton("B", focusBMarked, onMarkB, Modifier.size(width = btnW, height = 40.dp))
+        MarkFocusButton("A", focusAMarked, onMarkA, Modifier.size(width = 40.dp, height = 40.dp))
+        MarkFocusButton("B", focusBMarked, onMarkB, Modifier.size(width = 40.dp, height = 40.dp))
         PullExecuteButton(
             enabled = focusAMarked && focusBMarked,
-            compactLabel = compactDock || translucent,
             onClick = onRunPull,
             modifier = Modifier
-                .defaultMinSize(minWidth = if (compactDock) 44.dp else 56.dp, minHeight = 40.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
                 .fillMaxHeight(),
         )
     }
@@ -1553,29 +1577,28 @@ private fun MarkFocusButton(
         modifier = modifier
             .clip(RoundedCornerShape(SpecCellRadius))
             .background(if (marked) ElevatedSurface else Color.Transparent)
-            .border(1.dp, if (marked) FilmAmber else HairlineRule, RoundedCornerShape(SpecCellRadius))
+            .border(1.dp, if (marked) BrassMid else HairlineRule, RoundedCornerShape(SpecCellRadius))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        MonoText(label, color = if (marked) FilmAmber else TextDim, size = 11, weight = FontWeight.Bold)
+        MonoText(label, color = if (marked) BrassHighlight else InkMuted, size = 11, weight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun PullExecuteButton(
     enabled: Boolean,
-    compactLabel: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(SpecCellRadius))
-            .background(if (enabled) FilmAmber else ElevatedSurface)
+            .background(if (enabled) ShutterCrimson else ElevatedSurface)
             .border(
                 1.dp,
-                if (enabled) FilmAmber else HairlineRule,
+                if (enabled) RecSignalRed else HairlineRule,
                 RoundedCornerShape(SpecCellRadius),
             )
             .clickable(enabled = enabled, onClick = onClick)
@@ -1583,351 +1606,11 @@ private fun PullExecuteButton(
         contentAlignment = Alignment.Center,
     ) {
         MonoText(
-            text = if (compactLabel) "PULL" else "PULL A→B",
-            color = if (enabled) Viewfinder else TextFaint,
+            text = "PULL",
+            color = if (enabled) InkEngraved else TextFaint,
             size = 10,
             weight = FontWeight.Bold,
         )
-    }
-}
-
-@Composable
-private fun PortraitBottomActionRow(
-    captureMode: CaptureMode,
-    isCine: Boolean,
-    isRecording: Boolean,
-    isCapturingPhoto: Boolean,
-    settings: CaptureSettings,
-    activeStock: FilmStock?,
-    filmStripExpanded: Boolean,
-    rollState: RollState,
-    latestItem: GalleryItem?,
-    activeSheet: ActiveSheet,
-    onModeSelect: (CaptureMode) -> Unit,
-    onToggleFilmStrip: () -> Unit,
-    onOpenFilmShelf: () -> Unit,
-    onShutterOrRecord: () -> Unit,
-    onOpenGallery: () -> Unit,
-    onOpenQuickControls: () -> Unit,
-    onOpenStudio: () -> Unit,
-) {
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
-    ) {
-        val tight = maxWidth < 344.dp
-        val cineLeftW = if (tight) 38.dp else 44.dp
-
-        Row(
-            modifier = Modifier.align(Alignment.CenterStart),
-            horizontalArrangement = Arrangement.spacedBy(if (isCine) 4.dp else 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!isCine) {
-                GalleryThumbButton(
-                    item = latestItem,
-                    rollState = rollState,
-                    onClick = onOpenGallery,
-                    size = 48.dp,
-                )
-                ActiveFilmSwatchButton(
-                    settings = settings,
-                    activeStock = activeStock,
-                    expanded = filmStripExpanded,
-                    onClick = onToggleFilmStrip,
-                    modifier = Modifier
-                        .width(if (tight) 68.dp else 76.dp)
-                        .height(48.dp),
-                )
-            } else {
-                ModeIconSwitch(
-                    captureMode = captureMode,
-                    isRecording = isRecording,
-                    onSelect = onModeSelect,
-                    keyWidth = cineLeftW,
-                    keyHeight = 48.dp,
-                    gap = 4.dp,
-                    iconSize = 19.dp,
-                )
-                IconSquareButton(
-                    icon = MFilmIcons.FilmRoll,
-                    contentDescription = "Film & Log Looks",
-                    onClick = onOpenFilmShelf,
-                    selected = activeSheet == ActiveSheet.FILM_SHELF,
-                    accent = FilmAmber,
-                    width = cineLeftW,
-                    height = 48.dp,
-                    iconSize = 20.dp,
-                )
-            }
-        }
-
-        Box(modifier = Modifier.align(Alignment.Center)) {
-            ShutterRecordButton(
-                isCine = isCine,
-                isRecording = isRecording,
-                busy = isCapturingPhoto,
-                onClick = onShutterOrRecord,
-                buttonSize = 68.dp,
-            )
-        }
-
-        Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconSquareButton(
-                icon = MFilmIcons.Sliders,
-                contentDescription = "Optics & Exposure",
-                onClick = onOpenQuickControls,
-                selected = activeSheet == ActiveSheet.QUICK_CONTROLS,
-                size = 48.dp,
-                iconSize = 20.dp,
-            )
-            IconSquareButton(
-                icon = MFilmIcons.Settings,
-                contentDescription = "Studio Settings",
-                onClick = onOpenStudio,
-                selected = activeSheet == ActiveSheet.STUDIO_SETTINGS,
-                size = 48.dp,
-                iconSize = 20.dp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LandscapeRightRail(
-    captureMode: CaptureMode,
-    isCine: Boolean,
-    isRecording: Boolean,
-    isCapturingPhoto: Boolean,
-    settings: CaptureSettings,
-    activeStock: FilmStock?,
-    filmStripExpanded: Boolean,
-    rollState: RollState,
-    latestItem: GalleryItem?,
-    slateInfo: SlateInfo,
-    activeSheet: ActiveSheet,
-    onModeSelect: (CaptureMode) -> Unit,
-    onToggleFilmStripOrOpenShelf: () -> Unit,
-    onShutterOrRecord: () -> Unit,
-    onOpenQuickControls: () -> Unit,
-    onOpenGallery: () -> Unit,
-    onOpenStudio: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .background(ScrimRail)
-            .border(1.dp, HairlineRule)
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom,
-                ),
-            ),
-    ) {
-        Column(
-            modifier = Modifier
-                .width(88.dp)
-                .fillMaxHeight()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Slot 1: Lucide Icon-Only Mode Switch [Camera | Video]
-            ModeIconSwitch(
-                captureMode = captureMode,
-                isRecording = isRecording,
-                onSelect = onModeSelect,
-                keyWidth = 36.dp,
-                keyHeight = 46.dp,
-                gap = 4.dp,
-                iconSize = 18.dp,
-            )
-
-            // Slot 2: Stock Swatch / Look Capsule
-            if (!isCine) {
-                ActiveFilmSwatchButton(
-                    settings = settings,
-                    activeStock = activeStock,
-                    expanded = filmStripExpanded,
-                    onClick = onToggleFilmStripOrOpenShelf,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                )
-            } else {
-                val lookTag = if (settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK && activeStock != null) {
-                    activeStock.name.uppercase().take(7)
-                } else {
-                    settings.logProfile.name.take(7)
-                }
-                val shape = RoundedCornerShape(SpecPillRadius)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(shape)
-                        .background(CardSurface)
-                        .border(1.dp, HairlineScrim, shape)
-                        .clickable(role = Role.Button, onClick = onToggleFilmStripOrOpenShelf)
-                        .padding(horizontal = 4.dp, vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    MonoText(lookTag, color = FilmAmber, size = 9, weight = FontWeight.Bold)
-                    MonoText("${slateInfo.roll} T${slateInfo.take}", color = TextDim, size = 8)
-                }
-            }
-
-            // Slot 3: Tactile Shutter / CINE REC
-            ShutterRecordButton(
-                isCine = isCine,
-                isRecording = isRecording,
-                busy = isCapturingPhoto,
-                onClick = onShutterOrRecord,
-                buttonSize = 68.dp,
-            )
-
-            // Slot 4: Optics & Studio Lucide Keycaps side-by-side
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconSquareButton(
-                    icon = MFilmIcons.Sliders,
-                    contentDescription = "Optics & Exposure",
-                    onClick = onOpenQuickControls,
-                    selected = activeSheet == ActiveSheet.QUICK_CONTROLS,
-                    width = 36.dp,
-                    height = 48.dp,
-                    iconSize = 18.dp,
-                )
-                IconSquareButton(
-                    icon = MFilmIcons.Settings,
-                    contentDescription = "Studio Settings",
-                    onClick = onOpenStudio,
-                    selected = activeSheet == ActiveSheet.STUDIO_SETTINGS,
-                    width = 36.dp,
-                    height = 48.dp,
-                    iconSize = 18.dp,
-                )
-            }
-
-            // Slot 5: Gallery Contact Sheet Thumbnail
-            GalleryThumbButton(
-                item = latestItem,
-                rollState = rollState,
-                onClick = onOpenGallery,
-                size = 52.dp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ShutterRecordButton(
-    isCine: Boolean,
-    isRecording: Boolean,
-    busy: Boolean,
-    onClick: () -> Unit,
-    buttonSize: Dp = 68.dp,
-) {
-    val haptics = LocalHapticFeedback.current
-    val scale by animateFloatAsState(
-        targetValue = if (busy) 0.90f else 1.0f,
-        animationSpec = tween(durationMillis = 90),
-        label = "shutterScale",
-    )
-    val outerBorder = if (isCine) FilmAmber else TextDim
-    val innerColor = FilmVermilion
-    val innerShape = if (isCine && isRecording) RoundedCornerShape(8.dp) else CircleShape
-    val innerSize = if (isCine && isRecording) buttonSize * 0.42f else buttonSize * 0.78f
-
-    Box(
-        modifier = Modifier
-            .size(buttonSize)
-            .scale(scale)
-            .clip(CircleShape)
-            .background(DarkroomSurface)
-            .border(2.5.dp, outerBorder, CircleShape)
-            .clickable(role = Role.Button) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onClick()
-            }
-            .semantics {
-                contentDescription = if (isCine) {
-                    if (isRecording) "Stop Video Recording" else "Start Video Recording"
-                } else {
-                    "Capture Photograph"
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(innerSize)
-                .clip(innerShape)
-                .background(if (busy) innerColor.copy(alpha = 0.65f) else innerColor),
-        )
-    }
-}
-
-@Composable
-private fun GalleryThumbButton(
-    item: GalleryItem?,
-    rollState: RollState,
-    onClick: () -> Unit,
-    size: Dp = 48.dp,
-) {
-    val ctx = LocalContext.current
-    val thumb by produceState<Bitmap?>(initialValue = null, item?.id, item?.uri, item?.filePath) {
-        value = if (item == null) null else withContext(Dispatchers.IO) {
-            loadThumbBitmap(ctx, item, 180)
-        }
-    }
-    val shape = RoundedCornerShape(SpecPillRadius)
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(shape)
-            .background(CardSurface)
-            .border(1.dp, if (rollState.enabled && rollState.frameCount > 0) FilmAmber else HairlineRule, shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Open Contact Sheet Gallery" },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (thumb != null) {
-            Image(
-                bitmap = thumb!!.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = MFilmIcons.GalleryGrid,
-                contentDescription = null,
-                tint = TextDim,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (rollState.enabled && rollState.frameCount > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(2.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xDD0D0E10))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-                MonoText("${rollState.frameCount}", color = FilmAmber, size = 9, weight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -1993,8 +1676,8 @@ private fun TransientBanner(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .clip(RoundedCornerShape(SpecPillRadius))
-                .background(Color(0xEE15171A))
-                .border(1.dp, FilmAmber.copy(alpha = 0.7f), RoundedCornerShape(SpecPillRadius))
+                .background(AnodizedDeckMid.copy(alpha = 0.92f))
+                .border(1.dp, BrassMid.copy(alpha = 0.78f), RoundedCornerShape(SpecPillRadius))
                 .clickable(onClick = onDismiss)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -2002,7 +1685,7 @@ private fun TransientBanner(
         ) {
             LabelText(
                 text = message ?: "",
-                color = TextPrimary,
+                color = InkEngraved,
                 size = 12,
                 maxLines = 2,
                 modifier = Modifier.weight(1f, fill = false),
@@ -2011,7 +1694,7 @@ private fun TransientBanner(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(FilmAmber)
+                        .background(BrassMid)
                         .clickable(onClick = onAction)
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2025,12 +1708,12 @@ private fun TransientBanner(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(CardSurface)
-                        .border(1.dp, HairlineRule, RoundedCornerShape(6.dp))
+                        .border(1.dp, GaugeWellEdge, RoundedCornerShape(6.dp))
                         .clickable(onClick = onSecondaryAction)
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MonoText(secondaryActionLabel, color = TextPrimary, size = 10, weight = FontWeight.Bold)
+                    MonoText(secondaryActionLabel, color = InkEngraved, size = 10, weight = FontWeight.Bold)
                 }
             }
         }

@@ -48,6 +48,7 @@ import com.cinemacamera.domain.CameraEngine
 import com.cinemacamera.domain.CaptureSettings
 import com.cinemacamera.domain.EnginePhase
 import com.cinemacamera.domain.EngineState
+import com.cinemacamera.domain.LiveExposureReadout
 import com.cinemacamera.domain.LogProfile
 import com.cinemacamera.domain.ProbeReport
 import com.cinemacamera.domain.RawSize
@@ -100,6 +101,8 @@ class Camera2Engine @Inject constructor(
     override val audioLevels: StateFlow<FloatArray> = _audioLevels
     private val _focusState = MutableStateFlow(FocusPointState())
     override val focusState: StateFlow<FocusPointState> = _focusState
+    private val _liveExposure = MutableStateFlow(LiveExposureReadout())
+    override val liveExposure: StateFlow<LiveExposureReadout> = _liveExposure
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val restartLock = Mutex()
@@ -147,6 +150,7 @@ class Camera2Engine @Inject constructor(
     // AWB gains read from CaptureResult, throttled before hitting the JNI/GL setter.
     @Volatile private var lastWbGain: FloatArray = floatArrayOf(1f, 1f, 1f)
     @Volatile private var lastWbPushNs: Long = 0L
+    @Volatile private var lastLiveExpPushNs: Long = 0L
     @Volatile private var deviceOrientationDeg: Int = 0
     @Volatile private var displayRotationDeg: Int = 0
     @Volatile private var currentFilmKey: String = "portra400"
@@ -198,6 +202,10 @@ class Camera2Engine @Inject constructor(
             }
             maybePushWbGain(gain)
             maybePushShadingMap(result)
+            maybePushLiveExposure(
+                shutterNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
+            )
 
             val lensDist = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
             if (lensDist != null && lensDist >= 0f) {
@@ -216,6 +224,26 @@ class Camera2Engine @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    private fun maybePushLiveExposure(shutterNs: Long?, iso: Int?) {
+        val nextShutter = shutterNs ?: 0L
+        val nextIso = iso ?: 0
+        if (nextShutter <= 0L && nextIso <= 0) return
+        val now = System.nanoTime()
+        val elapsedMs = (now - lastLiveExpPushNs) / 1_000_000L
+        val prev = _liveExposure.value
+        val significantShutter = prev.shutterNs <= 0L ||
+            kotlin.math.abs(nextShutter - prev.shutterNs) > (prev.shutterNs / 10L).coerceAtLeast(1L)
+        val significantIso = prev.iso <= 0 ||
+            kotlin.math.abs(nextIso - prev.iso) > (prev.iso / 16).coerceAtLeast(5)
+        if (elapsedMs >= 200L || (elapsedMs >= 80L && (significantShutter || significantIso))) {
+            lastLiveExpPushNs = now
+            _liveExposure.value = LiveExposureReadout(
+                shutterNs = if (nextShutter > 0L) nextShutter else prev.shutterNs,
+                iso = if (nextIso > 0) nextIso else prev.iso,
+            )
         }
     }
 
@@ -320,6 +348,7 @@ class Camera2Engine @Inject constructor(
         val focalLengths = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
         val physicalSize = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         val zoomRange = ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+        val apertures = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)
         return SensorInfo(
             id = id,
             hidden = hidden,
@@ -342,6 +371,7 @@ class Camera2Engine @Inject constructor(
             sensorHeightMm = physicalSize?.height ?: 0f,
             minZoomRatio = zoomRange?.lower ?: 1f,
             maxDigitalZoom = (zoomRange?.upper ?: 4f).coerceAtLeast(1f),
+            aperture = apertures?.firstOrNull() ?: 0f,
         )
     }
 

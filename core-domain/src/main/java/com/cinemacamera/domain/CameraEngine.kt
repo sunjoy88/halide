@@ -135,6 +135,9 @@ interface CameraEngine {
     /** Current tap-to-focus / AF lock state for viewfinder reticle rendering. */
     val focusState: StateFlow<FocusPointState>
 
+    /** Throttled real-time shutter & ISO telemetry from CaptureResult. */
+    val liveExposure: StateFlow<LiveExposureReadout>
+
     /** Trigger tap-to-focus at normalized viewfinder coordinates; lock focus if [lockFocus] is true. */
     fun tapToFocus(normX: Float, normY: Float, surfaceWidth: Int, surfaceHeight: Int, lockFocus: Boolean)
 

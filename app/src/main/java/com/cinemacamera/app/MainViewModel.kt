@@ -10,6 +10,7 @@ import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
+import com.cinemacamera.domain.LiveExposureReadout
 import com.cinemacamera.domain.RollState
 
 import android.content.ClipData
@@ -206,8 +207,12 @@ class MainViewModel @Inject constructor(
     private var lifecycleJob: Job? = null
     private var waveformJob: Job? = null
     private var zoomSwitchJob: Job? = null
+    private var isoDialJob: Job? = null
+    private var stillWaveformPreferred = false
+    private var cineWaveformPreferred = true
 
     val focusState: StateFlow<FocusPointState> get() = engine.focusState
+    val liveExposure: StateFlow<LiveExposureReadout> get() = engine.liveExposure
 
     /** Context captured at record-start, consumed at record-stop to write the JSON sidecar. */
     private data class ActiveTake(
@@ -242,6 +247,21 @@ class MainViewModel @Inject constructor(
         if (scopeConfig.value.waveform) startWaveformPolling()
         viewModelScope.launch {
             engine.settings.map { it.previewLutName }.distinctUntilChanged().collect { applyLut(it) }
+        }
+        viewModelScope.launch {
+            var lastSeenMode: CaptureMode? = null
+            engine.settings.map { it.captureMode }.distinctUntilChanged().collect { mode ->
+                if (lastSeenMode != mode) {
+                    lastSeenMode = mode
+                    val desiredWfm = if (mode == CaptureMode.VIDEO) cineWaveformPreferred else stillWaveformPreferred
+                    if (scopeConfig.value.waveform != desiredWfm) {
+                        val next = scopeConfig.value.copy(waveform = desiredWfm)
+                        scopeConfig.value = next
+                        engine.setScopeConfig(next)
+                        if (next.waveform) startWaveformPolling() else stopWaveformPolling()
+                    }
+                }
+            }
         }
         viewModelScope.launch {
             engine.state.collect { st ->
@@ -551,6 +571,36 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /** Adjust ISO from the top Rangefinder dial; null switches smoothly to Auto ISO (`A`). */
+    fun setIsoFromDial(iso: Int?, commit: Boolean) {
+        isoDialJob?.cancel()
+        val cur = engine.settings.value
+        val activeSensor = engine.sensors.value.find { it.id == cur.sensorId } ?: engine.sensors.value.firstOrNull()
+        val nextExp = if (iso == null) {
+            cur.exposure.copy(auto = true)
+        } else {
+            val minIso = activeSensor?.isoMin ?: 50
+            val maxIso = activeSensor?.isoMax ?: 6400
+            val inheritedShutter = if (cur.exposure.auto && cur.exposure.shutterNs <= 0L) {
+                engine.liveExposure.value.shutterNs.takeIf { it > 0L } ?: 0L
+            } else {
+                cur.exposure.shutterNs
+            }
+            cur.exposure.copy(
+                auto = false,
+                iso = iso.coerceIn(minIso, maxIso),
+                shutterNs = inheritedShutter,
+            )
+        }
+        val next = cur.copy(exposure = nextExp)
+        isoDialJob = viewModelScope.launch {
+            engine.applySettings(next)
+            if (commit) {
+                withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+            }
+        }
+    }
+
     private fun syncZoomDisplayToActiveSensor() {
         val topo = zoomTopology.value
         val currentId = engine.settings.value.sensorId
@@ -694,6 +744,11 @@ class MainViewModel @Inject constructor(
     fun updateScopes(transform: (ScopeConfig) -> ScopeConfig) {
         val next = transform(scopeConfig.value)
         scopeConfig.value = next
+        if (engine.settings.value.captureMode == CaptureMode.VIDEO) {
+            cineWaveformPreferred = next.waveform
+        } else {
+            stillWaveformPreferred = next.waveform
+        }
         engine.setScopeConfig(next)
         if (next.waveform) startWaveformPolling() else stopWaveformPolling()
     }

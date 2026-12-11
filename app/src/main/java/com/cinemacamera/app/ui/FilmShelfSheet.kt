@@ -335,6 +335,27 @@ fun FilmShelfSheet(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MonoText(
+                text = "HALIDE ${viewModel.filmStocks.size} FILM STOCKS",
+                color = BrassHighlight,
+                size = 12,
+                weight = FontWeight.Bold,
+            )
+            IconSquareButton(
+                icon = MFilmIcons.Close,
+                contentDescription = "Close Film Shelf",
+                onClick = onDismiss,
+                size = 48.dp,
+            )
+        }
+
+        MachinedSeamDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -356,12 +377,6 @@ fun FilmShelfSheet(
                     viewModel.updateSettings { it.copy(colorPipelineMode = ColorPipelineMode.PRO_LOG) }
                 },
                 modifier = Modifier.weight(1f),
-            )
-            IconSquareButton(
-                icon = MFilmIcons.Close,
-                contentDescription = "Close Film Shelf",
-                onClick = onDismiss,
-                size = 48.dp,
             )
         }
 

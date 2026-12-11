@@ -80,22 +80,11 @@ fun FramingGuideOverlay(
             rectBottom = h
         }
 
-        // Precision center rangefinder crosshair (+ corners)
+        // Subtle rule-of-thirds intersections (rangefinder center reticle draws independently on top)
         val fw = rectRight - rectLeft
         val fh = rectBottom - rectTop
-        val cx = (rectLeft + rectRight) * 0.5f
-        val cy = (rectTop + rectBottom) * 0.5f
-        val arm = 8.dp.toPx()
-        val gap = 3.dp.toPx()
-        val reticleColor = TextPrimary.copy(alpha = 0.28f)
         val sw = 1.dp.toPx()
-        drawLine(reticleColor, Offset(cx - arm, cy), Offset(cx - gap, cy), strokeWidth = sw)
-        drawLine(reticleColor, Offset(cx + gap, cy), Offset(cx + arm, cy), strokeWidth = sw)
-        drawLine(reticleColor, Offset(cx, cy - arm), Offset(cx, cy - gap), strokeWidth = sw)
-        drawLine(reticleColor, Offset(cx, cy + gap), Offset(cx, cy + arm), strokeWidth = sw)
-
-        // Subtle rule-of-thirds intersections
-        val ruleColor = TextPrimary.copy(alpha = 0.08f)
+        val ruleColor = GuideHairline.copy(alpha = 0.34f)
         drawLine(ruleColor, Offset(rectLeft + fw / 3f, rectTop), Offset(rectLeft + fw / 3f, rectBottom), strokeWidth = sw)
         drawLine(ruleColor, Offset(rectLeft + 2f * fw / 3f, rectTop), Offset(rectLeft + 2f * fw / 3f, rectBottom), strokeWidth = sw)
         drawLine(ruleColor, Offset(rectLeft, rectTop + fh / 3f), Offset(rectRight, rectTop + fh / 3f), strokeWidth = sw)

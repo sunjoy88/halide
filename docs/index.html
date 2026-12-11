@@ -183,6 +183,16 @@ html[data-buttons] .btn--secondary:hover {
   #specs .halide-side-visual { height: 154px; }
   #faq .halide-side-visual { height: 152px; }
 }
+.halide-release-notes {
+  margin-top: var(--s-7); padding-top: var(--s-6);
+  border-top: 1px solid var(--line);
+}
+.halide-release-notes h3 {
+  margin: 0 0 var(--s-4); font-size: 20px; font-weight: 500;
+}
+.halide-release-notes .rows > li > p {
+  margin: var(--s-1) 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 72ch;
+}
 .rows li { gap: var(--s-4); }
 .rows .rows__name small {
   display: block; font-weight: 400; color: var(--muted); font-size: var(--t-small); margin-top: 2px;
@@ -321,9 +331,9 @@ html[data-buttons] .btn--secondary:hover {
     <div class="wrap">
       <div class="hero-text grid hero__grid">
         <div class="hero__text span-6">
-          <p class="hero-notice">v0.1.2 · Android 13+ Camera2 RAW16 and GLES3</p>
+          <p class="hero-notice">v0.1.3 · Brass Rangefinder UI · Android 13+ RAW16</p>
           <h1 id="hero-h">RAW cinema camera for Android</h1>
-          <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage with 68 live film previews, tap-to-focus AF lock, and Pro scopes.</p>
+          <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage inside a tactile brass rangefinder deck with 68 live film previews, tap AF lock, and EV drag.</p>
           <div class="btn-row">
             <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
             <a class="btn btn--secondary" href="#source">View source</a>
@@ -501,7 +511,8 @@ html[data-buttons] .btn--secondary:hover {
             <p class="t-lead">Install the prebuilt Android 13+ APK from Releases or build directly from Gradle.</p>
           </div>
           <ul class="rows halide-rows-compact">
-            <li><span class="rows__name">Latest release APK<small>v0.1.2 arm64-v8a build &amp; notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
+            <li><span class="rows__name">Latest release APK<small>v0.1.3 arm64-v8a build &amp; release notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
+            <li><span class="rows__name">Changelog<small>Full v0.1.3 · v0.1.2 · v0.1.1 release history</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">CHANGELOG.md</a></li>
             <li><span class="rows__name">M-film Magic Lantern<small>Inspired by HNGSeries/mfilm-canon-film-simulation</small></span><a class="link" href="https://github.com/HNGSeries/mfilm-canon-film-simulation">Origin project</a></li>
             <li><span class="rows__name">LUT modding &amp; guides<small>Author 33-cube .cube film stocks</small></span><a class="link" href="https://github.com/sunjoy88/halide/tree/main/docs">Read docs</a></li>
             <li><span class="rows__name">Post workflow<small>DNG negatives &amp; Gyroflow sync</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Read guide</a></li>
@@ -520,6 +531,26 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
             <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">View on GitHub</a>
           </div>
         </div>
+      </div>
+      <div class="halide-release-notes" aria-labelledby="release-notes-h">
+        <h3 id="release-notes-h">Release notes</h3>
+        <ul class="rows">
+          <li>
+            <span class="rows__name">v0.1.3 — Brass &amp; Anodized Obsidian Rangefinder UI<small>Current release</small></span>
+            <span class="rows__value">Latest</span>
+            <p>Redesigned portrait two-tier chassis and landscape right grip with an interactive top Auto/ISO ruler, live Camera2 shutter/f-stop/ISO telemetry bezel, 35mm FILM canister with Quick Strip LUT previews, 32-notch knurled shutter button, real-device focal track window (15–100mm), split-circle AF Lock + vertical Sun EV drag, STILL-clean viewfinder with optional WFM, and smoked outside-tap auto-dismiss sheets.</p>
+          </li>
+          <li>
+            <span class="rows__name">v0.1.2 — Error Reporting &amp; Translucent Drawers<small>Stability &amp; diagnostics</small></span>
+            <span class="rows__value">Release</span>
+            <p>Added sanitized in-app GitHub Issues bug and feedback reporting (<code>FeedbackSheet</code>), uncaught-crash recovery banner (<code>CrashRecorder</code>), Vivo-style vertical viewfinder EV drag, and outside-tap auto-dismissing translucent menus.</p>
+          </li>
+          <li>
+            <span class="rows__name">v0.1.1 — Tap AF Lock, Film Previews &amp; Stream Recovery<small>Optics &amp; reliability</small></span>
+            <span class="rows__value">Release</span>
+            <p>Added tap-to-focus metering, double-tap manual focus lock, live LUT sample previews across 68 film stocks, deterministic Camera2 lifecycle recovery fixing Error 3 on app switching, and HNGSeries M-film attribution.</p>
+          </li>
+        </ul>
       </div>
     </div>
   </section>
@@ -566,7 +597,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
     <div class="closing__cta close--word">
       <div class="section-head--split">
         <div>
-          <h2 id="close-h">Download Halide v0.1.2</h2>
+          <h2 id="close-h">Download Halide v0.1.3</h2>
           <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 film simulation, and prebuilt APKs.</p>
         </div>
         <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>

@@ -25,61 +25,80 @@ import androidx.compose.ui.unit.sp
 import com.cinemacamera.R
 
 // =====================================================================
-// Design System — "Tokyo Optical Spec Grid" (M-Film Camera)
+// Design System — "Machined Brass & Anodized Obsidian Rangefinder" (Halide)
 //
 // Core principles:
-//   • OLED obsidian canvas (#060606) with high-precision 1dp hairline grids
-//     (#242830) and compact 2dp optical instrument chamfers.
-//   • Surface hierarchy: Void Black (#060606) -> Instrument Graphite (#0D0E10)
-//     -> Spec Cell (#15171A) -> Active Pill (#1C1F24).
+//   • Edge-to-edge optical glass (#050506) framed in sculpted two-tier
+//     anodized aluminum chassis (#1C1D20 -> #151619 -> #0F1012).
+//   • Recessed smoked instrument gauge wells (#08090B) bounded by engraved
+//     horizontal/vertical seams (#07080A shadow + #2E3138 highlight).
 //   • Semantic restraint:
-//       - #E60012 (Vermilion) strictly for shutter release & active REC.
-//       - #E5A93C (FilmAmber) strictly for active optical/film selection & EV peak.
-//       - #3DDC97 (LiveGreen) strictly for live telemetry/waveform/monitoring.
-//       - #FF6E7A (SpecRedText) for readable red text labels on dark graphite.
-//   • Barlow / Barlow Condensed for UI chrome; JetBrains Mono strictly for
-//     tabular numeric telemetry. Contrast >= 4.5:1 across all body/meta text.
+//       - Brass (#E9CA8C / #D4AC63 / #8E6E36): active indices, sliders,
+//         focus lock, gear/optics triggers, center shutter plunger.
+//       - Crimson (#DF4243 / #A92D2E): shutter collar & CINE recording state.
+//       - IRE Phosphor (#3DDC97): CINE / optional STILL waveform & VU.
+//   • Translucent smoked glass sheets (~75% deck, ~84% cell) keep the live
+//     viewfinder visible while preserving contrast >= 4.5:1 on all labels.
 // =====================================================================
 
-// --- Surface & Border Tokens ------------------------------------------
+// --- Rangefinder Hardware & Surface Tokens ----------------------------
 
-val Viewfinder = Color(0xFF060606)
+val ViewfinderGlass = Color(0xFF050506)
+val AnodizedDeckTop = Color(0xFF1C1D20)
+val AnodizedDeckMid = Color(0xFF151619)
+val AnodizedDeckLow = Color(0xFF0F1012)
+val GaugeWellBg = Color(0xFF08090B)
+val GaugeWellEdge = Color(0xFF2D3139)
+val SeamHighlight = Color(0xFF2E3138)
+val SeamShadow = Color(0xFF07080A)
+
+val Viewfinder = ViewfinderGlass
 val DarkroomSurface = Color(0xFF0D0E10)
-val CardSurface = Color(0xBD15171A)
-val ElevatedSurface = Color(0xCF1C1F24)
-val HairlineRule = Color(0xFF2E333D)
-val HairlineSubtle = Color(0x1AFFFFFF)
+val CardSurface = Color(0xD615171A)
+val ElevatedSurface = Color(0xE2212429)
+val HairlineRule = GaugeWellEdge
+val HairlineSubtle = Color(0x26EAE8E1)
 
 // --- Accent & Semantic Tokens -----------------------------------------
 
-val FilmAmber = Color(0xFFE5A93C)
-val FilmVermilion = Color(0xFFE60012)
-val SpecRedText = Color(0xFFFF6E7A)
+val BrassHighlight = Color(0xFFE9CA8C)
+val BrassMid = Color(0xFFD4AC63)
+val BrassDim = Color(0xFF8E6E36)
+val ShutterCrimson = Color(0xFFA92D2E)
+val RecSignalRed = Color(0xFFDF4243)
+val GuideHairline = Color(0x62EAE8E1)
+
+val FilmAmber = BrassMid
+val FilmVermilion = RecSignalRed
+val SpecRedText = Color(0xFFFF787E)
 val LiveGreen = Color(0xFF3DDC97)
-val WarnAmber = Color(0xFFE5A93C)
-val CriticalRed = Color(0xFFE60012)
+val WarnAmber = BrassMid
+val CriticalRed = RecSignalRed
 
 // --- Typography Tokens -------------------------------------------------
 
-val TextPrimary = Color(0xFFF4F4F2)
-val TextDim = Color(0xFFB0B6C0)
-val TextFaint = Color(0xFF88909D)
+val InkEngraved = Color(0xFFEFECE6)
+val InkMuted = Color(0xFF9BA1AB)
+
+val TextPrimary = InkEngraved
+val TextDim = InkMuted
+val TextFaint = Color(0xFF8B929D)
 
 // --- Smoked Instrument Glass ------------------------------------------
 
-val GlassFill = Color(0xFF0D0E10).copy(alpha = 0.62f)
-val GlassBorder = HairlineRule
-val ScrimHud = Color(0x940D0E10)
-val ScrimDock = Color(0xA60D0E10)
-val ScrimRail = Color(0xAD0D0E10)
+val GlassFill = Color(0xCC0D0E10)
+val GlassBorder = SeamHighlight
+val ScrimHud = Color(0xB808090B)
+val ScrimDock = Color(0xCC0D0E10)
+val ScrimRail = AnodizedDeckMid
 val HairlineScrim = Color(0xFF424957)
-val DeckFill = Color(0xFF0D0E10).copy(alpha = 0.56f)
-val DeckBorder = HairlineScrim
+val DeckFill = Color(0xD40D0E10)
+val DeckBorder = SeamHighlight
 
 // --- Selection Emphasis ------------------------------------------------
 
 val SelectedFill = ElevatedSurface
-val SelectedBorder = FilmAmber.copy(alpha = 0.85f)
+val SelectedBorder = BrassHighlight.copy(alpha = 0.85f)
 
 // --- Radius & Spec Constants ------------------------------------------
 

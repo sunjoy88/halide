@@ -76,11 +76,11 @@ fun QuickControlsSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LabelText(
-                text = "Optics, Exposure & Scopes",
-                color = TextPrimary,
-                size = 16,
-                weight = FontWeight.SemiBold,
+            MonoText(
+                text = "OPTICS, EXPOSURE & SCOPES",
+                color = BrassHighlight,
+                size = 12,
+                weight = FontWeight.Bold,
             )
             IconSquareButton(
                 icon = MFilmIcons.Close,
@@ -90,7 +90,7 @@ fun QuickControlsSheet(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        MachinedSeamDivider(modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
 
         Column(
             modifier = Modifier
