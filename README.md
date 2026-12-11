@@ -1,0 +1,57 @@
+<p align="left">
+  <img src="docs/assets/halide-icon.png" alt="Halide app icon" width="84" height="84">
+</p>
+
+# Halide
+
+An open-source Android RAW camera and 35mm cinema studio built with Jetpack Compose, Camera2 `RAW16`, NDK C++17 OpenGL ES 3.0 shaders, and hardware `HEVC` video encoding.
+
+**Project site (GitHub Pages):** [sunjoy88.github.io/halide](https://sunjoy88.github.io/halide/) · [`docs/index.html`](docs/index.html) (auto-deployed via [`.github/workflows/pages.yml`](.github/workflows/pages.yml)).
+
+## Features
+
+- **Native RAW & Color Pipeline (`:core-camera`)**: Single-pass GPU OpenGL ES 3.0 Bayer CFA debayering (`RGGB`, `BGGR`, `GRBG`, `GBRG`), `33³` Cineon 3D `.cube` film LUTs, halation, chromatic aberrations, and grain synthesis in C++ (`gl_debayer.cpp`, `film_renderer.cpp`).
+- **68 Film Stocks & Roll Darkroom (`:app`, `:core-domain`)**: Switch presets on the fly or load fixed `12`, `24`, or `36`-exposure virtual rolls (`RollRepository.kt`), saving 16-bit DNG negatives to `DCIM/Halide-RAW/` and developed film JPEGs to `Pictures/Halide/`.
+- **Single-Handed Adaptive Finder (`:app`)**: Edge-to-edge finder with translucent telemetry HUDs, calibrated 240×128 IRE luma waveform scope, multi-lens physical zoom rail (`0.7×` ultra-wide through optical `1×`–`4.4×`+ tele), A-B focus pulls, and adaptive portrait/landscape chrome.
+- **Cinema Log & Stabilized Capture (`:core-camera`, `:core-motion`)**: `8-bit` / `10-bit Main10` hardware `AMediaCodec` HEVC encoding paired with 48 kHz LPCM audio and high-rate Gyroflow `.gcsv v1.3` IMU telemetry.
+- **Gimbal & LAN Remote (`:core-gimbal`, `:core-remote`)**: Offline browser director controller with WebSocket telemetry plus DJI Osmo Mobile BLE/HID shutter integration.
+
+## Modules
+
+| Module | Purpose |
+|---|---|
+| `:app` | Adaptive Compose UI, Lucide vector iconography, ViewModel, film/LUT/roll repositories |
+| `:core-domain` | Pure Kotlin contracts, automation/timecode models, exposure & optical definitions |
+| `:core-camera` | Camera2 multi-camera engine + NDK C++ GLSL debayer, film renderer, DNG & HEVC encoder |
+| `:core-motion` | High-rate IMU capture emitting Gyroflow `.gcsv` telemetry (`GcsvMotionCapture.kt`) |
+| `:core-gimbal` | HID/BLE gimbal shutter triggers (`HidGimbalLink.kt`) |
+| `:core-remote` | Embedded Ktor LAN WebSocket controller and keyframe timeline UI |
+
+## Building & Testing
+
+Requires JDK 17+, Android SDK 35, NDK, and CMake (Gradle Wrapper included).
+
+```bash
+# Run JVM unit tests across modules and assemble debug APK
+./gradlew testDebugUnitTest assembleDebug
+
+# Install onto a USB-debugging connected Android 13+ device (minSdk 33)
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# Launch Halide
+adb shell am start -n com.cinemacamera/com.cinemacamera.app.MainActivity
+```
+
+Only `arm64-v8a` native binaries are built.
+
+## Documentation & GitHub Pages
+
+- Showcase site source: [`docs/index.html`](docs/index.html)
+- System architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Custom LUTs & modding: [`docs/MODDING.md`](docs/MODDING.md)
+- Motion & gimbal control: [`docs/MOTION_CONTROL.md`](docs/MOTION_CONTROL.md)
+- Post-production DNG & Gyroflow workflow: [`docs/POST_PRODUCTION.md`](docs/POST_PRODUCTION.md)
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

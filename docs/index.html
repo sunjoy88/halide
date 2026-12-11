@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sage" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Halide: RAW camera and 35mm cinema studio for Android</title>
+<meta name="description" content="Shoot 16-bit DNG raw stills and 10-bit HEVC log footage graded with 68 analog film stocks in a native OpenGL ES pipeline on Android.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Halide: RAW camera and 35mm cinema studio for Android">
+<meta property="og:description" content="16-bit DNG raw stills, 10-bit HEVC log video, 68 bundled Cineon film stocks, live IRE waveform, and 960 Hz motion telemetry.">
+<meta property="og:image" content="share.jpg">
+<link rel="canonical" href="https://sunjoy88.github.io/halide/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/halide-icon.png" type="image/png">
+<meta name="theme-color" content="#161c1a">
+<meta name="color-scheme" content="dark light">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<style>
+:root {
+  color-scheme: dark light;
+  --p-bg: #161c1a; --p-surface: #1f2725; --p-ink: #e3e2da; --p-muted: #8e948d;
+  --p-accent: #9fc7b8; --p-accent-ink: #161c1a; --p-action: #9fc7b8; --p-action-ink: #161c1a;
+  --p-inv-bg: #e3e2da; --p-inv-surface: #d3d2cb; --p-inv-ink: #161c1a; --p-inv-muted: #555a55;
+  --p-inv-accent: #161c1a; --p-inv-accent-ink: #e3e2da; --p-inv-action: #161c1a; --p-inv-action-ink: #e3e2da;
+  --font-display: "Onest", system-ui, sans-serif;
+  --font-text: "Onest", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.04em;
+}
+.halide-brand-mark {
+  width: 24px; height: 24px; border-radius: 6px; flex: none; display: block; object-fit: cover;
+}
+html[data-buttons] .btn--secondary {
+  border: 1px solid color-mix(in oklab, var(--ink) 42%, transparent);
+  background: color-mix(in oklab, var(--ink) 14%, var(--surface));
+  color: var(--ink);
+}
+html[data-buttons] .btn--secondary:hover {
+  background: color-mix(in oklab, var(--ink) 20%, var(--surface));
+  border-color: color-mix(in oklab, var(--ink) 56%, transparent);
+}
+.halide-hero-stack {
+  display: grid; gap: var(--gutter); align-content: start;
+  background: transparent; overflow: visible; border-radius: 0;
+}
+@media (min-width: 1024px) {
+  .hero--split .hero__grid { align-items: start; align-content: start; }
+  .halide-hero-stack { align-self: start; height: auto !important; }
+}
+.halide-hero-shot {
+  position: relative; width: 100%; aspect-ratio: 960 / 443; margin: 0;
+  border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line);
+  background: var(--surface);
+}
+.halide-hero-shot img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+}
+@media (max-width: 1023px) {
+  .hero--split .halide-hero-stack { width: 100%; align-self: stretch; flex: 1 1 0; min-height: 200px; height: auto; }
+  .halide-hero-shot:first-child { height: 100%; min-height: 200px; aspect-ratio: auto; }
+  .halide-hero-shot--secondary { display: none; }
+}
+@media (max-width: 360px) {
+  .nav__bar { gap: 6px; }
+  .nav__logo { font-size: 16px; }
+  .nav:not(.is-open) .nav__actions .btn { padding-inline: 10px; font-size: 13px; }
+}
+.grid--split-top { align-items: start; }
+.nav__link.is-active { color: var(--accent); }
+.tabs { gap: 6px; }
+.tab { padding-inline: 12px; }
+.m-tab-ind { background: var(--action); }
+.tabs.m-has-ind .tab {
+  color: color-mix(in oklab, var(--ink) 80%, transparent);
+  border-color: var(--line);
+}
+.tabs.m-has-ind .tab[aria-selected="true"] {
+  background: transparent; color: var(--action-ink); border-color: transparent;
+}
+.tabs:not(.m-has-ind) .tab[aria-selected="true"] {
+  background: var(--action); color: var(--action-ink); border-color: var(--action);
+}
+@media (max-width: 639px) {
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tab { width: 100%; text-align: center; padding-inline: var(--s-2); }
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.halide-tab-panels { margin-top: var(--s-5); min-height: 156px; }
+@media (max-width: 1023px) {
+  .halide-tab-panels { margin-top: var(--s-4); min-height: 156px; }
+}
+.halide-tab-panel { display: grid; gap: var(--s-3); justify-items: start; }
+.halide-tab-panel[hidden] { display: none; }
+.halide-tab-panel p { max-width: 44ch; color: var(--ink); }
+.halide-tab-meta {
+  font-family: var(--font-mono); font-size: var(--t-label); color: var(--accent);
+  letter-spacing: 0.02em;
+}
+.halide-preview-frame {
+  position: relative; border-radius: var(--r-lg); overflow: hidden;
+  border: 1px solid var(--line); background: var(--surface);
+  height: 540px; display: grid; place-items: center;
+}
+.halide-preview-screen {
+  width: 100%; height: 100%; margin: 0; display: grid; place-items: center;
+}
+.halide-preview-screen[hidden] { display: none; }
+.halide-preview-screen img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+}
+.halide-preview-screen--portrait img {
+  object-fit: cover; object-position: 50% 42%;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .halide-preview-frame { height: 420px; margin-top: var(--s-4); }
+}
+@media (max-width: 639px) {
+  .halide-preview-frame { height: 190px; margin-top: var(--s-3); }
+}
+.halide-two-cards .panel { --p-h: 310px; }
+.halide-two-cards .panel:has(> .dg) {
+  --bg: var(--ground-bg);
+  --surface: var(--ground-surface);
+  --card: var(--ground-surface);
+  --ink: var(--ground-ink);
+  --muted: var(--ground-muted);
+  --accent: var(--ground-accent);
+  --accent-ink: #ffffff;
+  --frag: #f7f8f5;
+  --dg-node: #f7f8f5;
+  --dg-w: 1.75px;
+  --dg-line: color-mix(in oklab, var(--ground-ink) 44%, transparent);
+  --line: color-mix(in oklab, var(--ground-ink) 20%, transparent);
+}
+.halide-two-cards .dg-node { transition: none !important; }
+@media (min-width: 640px) and (max-width: 1023px) {
+  .halide-two-cards .grid > .span-6 { grid-column: auto / span 6; }
+  .halide-two-cards .panel { --p-h: clamp(320px, 37svh, 440px); }
+}
+@media (max-width: 639px) {
+  .halide-two-cards .section-head { margin-bottom: 10px; }
+  .halide-two-cards .section-head .t-lead { margin-top: 4px; font-size: 16px; line-height: 1.35; }
+  .halide-two-cards .grid { row-gap: 10px; }
+  .halide-two-cards .card > p { font-size: 16px; line-height: 1.38; margin-top: 4px; }
+  #pipeline .card--open > .panel { --p-h: 96px; min-height: 96px; margin-top: 6px; }
+  #pipeline .card--open > .panel:has(> .dg) { --p-h: 248px; min-height: 248px; margin-top: 6px; }
+  #optics .card--open > .panel { --p-h: 174px; min-height: 174px; margin-top: 8px; }
+}
+.halide-panel-shot { position: relative; overflow: hidden; }
+.halide-panel-shot .frame__img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.halide-panel-shot--sheet .frame__img { object-position: 50% 24%; }
+.halide-panel-shot--optics .frame__img { object-position: 50% 50%; }
+.halide-side-visual {
+  margin: var(--s-5) 0 0; border-radius: var(--r-lg); overflow: hidden;
+  border: 1px solid var(--line); background: var(--surface); aspect-ratio: 960 / 665;
+}
+.halide-side-visual img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .halide-side-visual { margin-top: var(--s-4); max-height: 360px; width: 100%; }
+  #specs .halide-side-visual { max-height: 300px; }
+  #faq .halide-side-visual { max-height: 280px; }
+}
+@media (max-width: 639px) {
+  .halide-side-visual { margin-top: var(--s-3); width: 100%; aspect-ratio: auto !important; height: 150px; }
+  #specs .halide-side-visual { height: 154px; }
+  #faq .halide-side-visual { height: 152px; }
+}
+.rows li { gap: var(--s-4); }
+.rows .rows__name small {
+  display: block; font-weight: 400; color: var(--muted); font-size: var(--t-small); margin-top: 2px;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .halide-rows-compact {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--gutter);
+    margin-top: var(--s-4);
+  }
+  .halide-rows-compact li {
+    padding: var(--s-2) 0 var(--s-3); flex-direction: column; align-items: flex-start; gap: 4px;
+  }
+}
+@media (max-width: 639px) {
+  .halide-rows-compact { margin-top: var(--s-3); }
+  .halide-rows-compact li { padding-block: 5px; gap: var(--s-2); }
+  .halide-rows-compact .rows__name { font-size: 16px; }
+  .halide-rows-compact .rows__name small { font-size: 12px; line-height: 1.3; margin-top: 1px; }
+  .halide-rows-compact .rows__value { font-size: 13px; white-space: nowrap; }
+}
+.halide-code-stack { display: grid; gap: var(--s-4); }
+.halide-code-card {
+  position: relative; border-radius: var(--r-lg); overflow: hidden;
+  border: 1px solid var(--line); background: var(--bg); min-height: 340px;
+  display: flex; align-items: flex-end;
+}
+@media (min-width: 640px) and (max-width: 1023px) and (min-height: 980px) {
+  .halide-code-card { min-height: 410px; }
+}
+@media (max-width: 639px) {
+  .halide-code-stack { margin-top: var(--s-3); gap: var(--s-2); }
+  .halide-code-card { min-height: 142px; }
+}
+.halide-code-stage {
+  position: relative; z-index: 1; padding: var(--s-5); width: 100%; display: grid; gap: var(--s-3);
+}
+.halide-code-pre {
+  margin: 0; padding: var(--s-4); border-radius: var(--r-md);
+  background: color-mix(in oklab, #0b0e0d 90%, transparent);
+  border: 1px solid var(--line); color: var(--ink);
+  font: 400 13px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .halide-code-stage { padding: var(--s-4); }
+  .halide-code-pre { padding: var(--s-3); font-size: 12px; line-height: 1.45; }
+}
+.halide-faq-compact .faq__item { padding: var(--s-4) 0; }
+@media (max-width: 639px) {
+  .halide-faq-compact { margin-top: var(--s-3); }
+  .halide-faq-compact .faq__item { padding: 7px 0; gap: 3px; }
+  .halide-faq-compact .faq__item h3 { font-size: 16px; line-height: 1.3; }
+  .halide-faq-compact .faq__item p { font-size: 16px; line-height: 1.38; }
+}
+.close__word { line-height: 1.06; overflow: visible; padding-block: 0.06em; }
+.footer__col a { overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .footer__legal { justify-content: flex-start; }
+}
+@media (max-width: 639px) {
+  footer.closing > .wrap { row-gap: var(--s-4); }
+  .close__word { font-size: clamp(44px, 15vw, 68px); line-height: 0.96; padding-block: 0; }
+  .closing__links { gap: var(--s-3); }
+  .closing__links > .grid { row-gap: var(--s-3); }
+  .closing__links .stack-5 { gap: var(--s-2); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tab, .btn {
+    transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+  }
+}
+@media (forced-colors: active) {
+  .tab[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    border-color: Highlight;
+  }
+  .btn:focus-visible, .tab:focus-visible, a:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+</style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/liquid-hover/moment.js">
+</head>
+<body>
+<!-- type: software
+     deal: hero split, nav nav-centre, close close-word, footer footer-dark, rhythm dark-band, buttons tonal, mark dots, grounds gradient-mesh
+     moments: liquid-hover (hero viewfinder shot) -->
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><img class="halide-brand-mark" src="assets/halide-icon-64.png" alt="" width="24" height="24">Halide</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#modes">Workflows <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">Workflows</p>
+              <a href="#modes">Halide shooting workflows<span>Still RAW, HEVC video, and optics</span></a>
+              <a href="#pipeline">Camera2 RAW shader pipeline<span>GLES3 debayer and 68 LUTs</span></a>
+              <a href="#optics">Optical lenses and roll controls<span>Multi-lens rail and gimbal triggers</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">Docs &amp; Build</p>
+              <a href="#specs">Six Halide Android modules<span>Compose UI, Camera2, and NDK C++</span></a>
+              <a href="#source">Halide camera source builds<span>Gradle test and debug APK workflow</span></a>
+              <a href="#faq">Questions about Halide<span>Android 13+ Camera2 RAW devices</span></a>
+            </div>
+            <a class="menu-card span-3 start-10" href="#modes">
+              <div class="panel"><img class="frame__img" src="assets/screens/halide-wfm-scope.jpg" srcset="assets/screens/halide-wfm-scope-480.jpg 480w, assets/screens/halide-wfm-scope.jpg 960w" sizes="302px" alt="Calibrated IRE waveform scope overlay inside Halide viewfinder" width="960" height="520" loading="lazy"></div>
+              <span class="t-card">Workflows darkroom</span>
+              <span class="t-small muted">Inspect developed DNG frames</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#pipeline">Pipeline</a></div>
+      <div class="nav__item"><a class="nav__link" href="#specs">Modules</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="#source">Explore source</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-text grid hero__grid">
+        <div class="hero__text span-6">
+          <p class="hero-notice">Android 13+ Camera2 RAW16 and GLES3</p>
+          <h1 id="hero-h">RAW cinema camera for Android</h1>
+          <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage graded live with 68 analog film stocks.</p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="#source">Explore source<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+            <a class="btn btn--secondary" href="#modes">See workflows</a>
+          </div>
+          <dl class="hero-facts">
+            <div><dt>Film stocks</dt><dd data-m-count>68</dd></div>
+            <div><dt>Gyro telemetry</dt><dd>960 Hz .gcsv</dd></div>
+            <div><dt>Roll cassettes</dt><dd>12 / 24 / 36 exp</dd></div>
+          </dl>
+        </div>
+        <div class="hero__media span-6 start-7 halide-hero-stack">
+          <figure class="halide-hero-shot frame frame--photo" data-moment="liquid-hover" data-moment-opts='{"strength": 0.65}'>
+            <img class="frame__img" src="assets/screens/halide-landscape-still.jpg" srcset="assets/screens/halide-landscape-still-480.jpg 480w, assets/screens/halide-landscape-still.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide landscape still finder showing live OpenGL film grading, IRE waveform scope, and right-hand optical zoom rail" width="960" height="443" fetchpriority="high">
+          </figure>
+          <figure class="halide-hero-shot halide-hero-shot--secondary frame frame--photo">
+            <img class="frame__img" src="assets/screens/halide-landscape-cine.jpg" srcset="assets/screens/halide-landscape-cine-480.jpg 480w, assets/screens/halide-landscape-cine.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide cinema mode recording 30P HEVC 92G video with 48K stereo level meters and A-B focus rack pull buttons" width="960" height="443" loading="lazy">
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="modes" aria-labelledby="modes-h">
+    <div class="wrap">
+      <div class="grid grid--split-top">
+        <div class="span-6">
+          <div class="section-head">
+            <h2 id="modes-h">Halide shooting workflows</h2>
+            <p class="t-lead">Four single-handed control surfaces across portrait stills and landscape cinema.</p>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Halide camera workflows">
+            <button class="tab" type="button" role="tab" id="tab-still" aria-selected="true" aria-controls="panel-still screen-still">Shoot RAW</button>
+            <button class="tab" type="button" role="tab" id="tab-cine" aria-selected="false" aria-controls="panel-cine screen-cine">Film log</button>
+            <button class="tab" type="button" role="tab" id="tab-optics" aria-selected="false" aria-controls="panel-optics screen-optics">Set optics</button>
+            <button class="tab" type="button" role="tab" id="tab-roll" aria-selected="false" aria-controls="panel-roll screen-roll">Save roll</button>
+          </div>
+          <div class="halide-tab-panels">
+            <div class="halide-tab-panel" id="panel-still" role="tabpanel" aria-labelledby="tab-still" tabindex="0">
+              <span class="halide-tab-meta">STILL · DNG + FILM JPEG · PORTRA 400</span>
+              <p>Keep the shutter, optical zoom pills, and active film stock inside your thumb zone while metering highlights.</p>
+              <a class="link" href="#pipeline">See shader pipeline</a>
+            </div>
+            <div class="halide-tab-panel" id="panel-cine" role="tabpanel" aria-labelledby="tab-cine" tabindex="0" hidden>
+              <span class="halide-tab-meta">CINE · 30P · 180 DEG · REC709 / HLG / LOG</span>
+              <p>Switch to horizontal cinema controls with a slim 88dp rail, stereo audio meters, and A-B focus pulls.</p>
+              <a class="link" href="#specs">Inspect module map</a>
+            </div>
+            <div class="halide-tab-panel" id="panel-optics" role="tabpanel" aria-labelledby="tab-optics" tabindex="0" hidden>
+              <span class="halide-tab-meta">OPTICS · B0 23MM · B3 100MM · B4 15MM</span>
+              <p>Select physical sub-cameras by focal length, toggle aspect crop guides, and dial push-pull EV bias.</p>
+              <a class="link" href="#optics">Inspect optical controls</a>
+            </div>
+            <div class="halide-tab-panel" id="panel-roll" role="tabpanel" aria-labelledby="tab-roll" tabindex="0" hidden>
+              <span class="halide-tab-meta">DARKROOM · 12 / 24 / 36 EXP · DCIM/Halide-RAW</span>
+              <p>Shoot deliberately on encrypted virtual rolls or review finished DNG negatives inside the contact sheet.</p>
+              <a class="link" href="#faq">Read roll workflow</a>
+            </div>
+          </div>
+        </div>
+        <div class="span-6 start-7">
+          <div class="halide-preview-frame">
+            <figure class="halide-preview-screen halide-preview-screen--portrait" id="screen-still">
+              <img src="assets/screens/halide-portrait-still.jpg" srcset="assets/screens/halide-portrait-still-480.jpg 480w, assets/screens/halide-portrait-still.jpg 665w" sizes="(max-width: 639px) 360px, 628px" alt="Portrait viewfinder showing thumb-zone camera mode toggles, zoom pills, and IRE waveform monitor" width="665" height="1440" loading="lazy">
+            </figure>
+            <figure class="halide-preview-screen" id="screen-cine" hidden>
+              <img src="assets/screens/halide-cinema-rack.jpg" srcset="assets/screens/halide-cinema-rack-480.jpg 480w, assets/screens/halide-cinema-rack.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Landscape cinema interface showing A001 T3 timecode, stereo 48kHz audio meter, and focus pull rack" width="960" height="665" loading="lazy">
+            </figure>
+            <figure class="halide-preview-screen halide-preview-screen--portrait" id="screen-optics" hidden>
+              <img src="assets/screens/halide-optics-sheet.jpg" srcset="assets/screens/halide-optics-sheet-480.jpg 480w, assets/screens/halide-optics-sheet.jpg 648w" sizes="(max-width: 639px) 360px, 628px" alt="Optics, Exposure and Scopes bottom sheet displaying B2, B3 100mm, and B4 15mm physical cameras plus EV sliders" width="648" height="1440" loading="lazy">
+            </figure>
+            <figure class="halide-preview-screen halide-preview-screen--portrait" id="screen-roll" hidden>
+              <img src="assets/screens/halide-contact-sheet.jpg" srcset="assets/screens/halide-contact-sheet-480.jpg 480w, assets/screens/halide-contact-sheet.jpg 648w" sizes="(max-width: 639px) 360px, 628px" alt="Stills gallery displaying DNG badges across Kodak Gold 200, Cinestill 800T, Velvia, and Tri-X 400 captures" width="648" height="1440" loading="lazy">
+            </figure>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section halide-two-cards" id="pipeline" aria-labelledby="pipeline-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="pipeline-h">Camera2 RAW shader pipeline</h2>
+        <p class="t-lead">Native C++ GLES3 debayering and live IRE waveform scopes.</p>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Debayer Camera2 RAW live</h3>
+          <p>GLES3 shaders unpack RGGB, BGGR, GRBG, and GBRG patterns before 33-cube grading.</p>
+          <div class="panel">
+            <div class="dg" data-dg-ground="dots" data-diagram='{
+              "layout": "lanes",
+              "curve": "curve",
+              "motion": { "pulse": "none" },
+              "alt": "Camera2 RAW16 routes into GLES3 Core to emit 33-cube LUTs, IRE scopes, and HEVC clips into storage.",
+              "input": { "label": "RAW16", "icon": "ui:camera", "kind": "pill", "kindCompact": "pill" },
+              "core": { "label": "GLES3 Core", "icon": "ui:cpu" },
+              "lanes": [
+                { "label": "LUTs", "icon": "ui:layers", "kind": "pill", "kindCompact": "pill", "done": true },
+                { "label": "IRE", "icon": "ui:activity", "kind": "pill", "kindCompact": "pill" },
+                { "label": "HEVC", "icon": "ui:film", "kind": "pill", "kindCompact": "pill" }
+              ],
+              "output": { "label": "DNG / MP4", "icon": "ui:folder-check", "kind": "pill", "kindCompact": "pill", "done": true }
+            }'></div>
+          </div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Check film exposure by IRE</h3>
+          <p>Every third frame feeds a calibrated 240 by 128 luma waveform and clipping overlay.</p>
+          <div class="panel halide-panel-shot">
+            <img class="frame__img" src="assets/screens/halide-wfm-scope.jpg" srcset="assets/screens/halide-wfm-scope-480.jpg 480w, assets/screens/halide-wfm-scope.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Calibrated green IRE luma waveform overlay metering exposure in real time" width="960" height="520" loading="lazy">
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface halide-two-cards" id="optics" aria-labelledby="optics-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="optics-h">Optical lenses and roll controls</h2>
+        <p class="t-lead">Multi-lens Camera2 lens switching paired with encrypted darkroom film rolls.</p>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Switch physical camera optics</h3>
+          <p>Enumerates discrete physical sub-cameras from ultra-wide to tele behind one zoom rail.</p>
+          <div class="panel halide-panel-shot halide-panel-shot--optics">
+            <img class="frame__img" src="assets/screens/halide-optics-crop.jpg" srcset="assets/screens/halide-optics-crop-480.jpg 480w, assets/screens/halide-optics-crop.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Physical sub-camera selector buttons and aspect ratio guides" width="960" height="645" loading="lazy">
+          </div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Drive cinema gimbal and LAN</h3>
+          <p>Runs an offline LAN finder, logs 960 Hz gyroscopes, and pairs DJI Osmo triggers.</p>
+          <div class="panel halide-panel-shot halide-panel-shot--sheet">
+            <img class="frame__img" src="assets/screens/halide-rolls-crop.jpg" srcset="assets/screens/halide-rolls-crop-480.jpg 480w, assets/screens/halide-rolls-crop.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Multi-exposure gallery contact sheet showing saved 4096x3072 RAW+JPEG pairs" width="960" height="710" loading="lazy">
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="specs" aria-labelledby="specs-h">
+    <div class="wrap">
+      <div class="grid grid--split-top">
+        <div class="span-6">
+          <div class="section-head">
+            <h2 id="specs-h">Six Halide Android modules</h2>
+            <p class="t-lead">Compose UI, Camera2 hardware bindings, NDK shaders, and LAN remotes split cleanly.</p>
+          </div>
+          <figure class="halide-side-visual">
+            <img src="assets/screens/halide-cinema-finder.jpg" srcset="assets/screens/halide-cinema-finder-480.jpg 480w, assets/screens/halide-cinema-finder.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide cinema finder showing REC709 A001 T3 timecode, 180 degree shutter, and green IRE waveform" width="960" height="665" loading="lazy">
+          </figure>
+        </div>
+        <div class="span-6 start-7">
+          <ul class="rows halide-rows-compact">
+            <li><span class="rows__name">:app<small>Compose UI &amp; LUT repos</small></span><span class="rows__value">Compose UI</span></li>
+            <li><span class="rows__name">:core-domain<small>CameraEngine &amp; Timecode</small></span><span class="rows__value">Domain API</span></li>
+            <li><span class="rows__name">:core-camera<small>RAW16 GLSL &amp; HEVC core</small></span><span class="rows__value">API 33+ NDK</span></li>
+            <li><span class="rows__name">:core-motion<small>960 Hz .gcsv v1.3 logger</small></span><span class="rows__value">IMU .gcsv</span></li>
+            <li><span class="rows__name">:core-gimbal<small>Bluetooth HID DJI triggers</small></span><span class="rows__value">HID Gimbal</span></li>
+            <li><span class="rows__name">:core-remote<small>Ktor LAN finder &amp; WebSocket</small></span><span class="rows__value">Ktor WS UI</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="source" aria-labelledby="source-h">
+    <div class="wrap">
+      <div class="grid grid--split-top">
+        <div class="span-6">
+          <div class="section-head">
+            <h2 id="source-h">Halide camera source builds</h2>
+            <p class="t-lead">Compile debug APKs, run JVM unit tests, or extend Halide film LUTs from Gradle.</p>
+          </div>
+          <ul class="rows halide-rows-compact">
+            <li><span class="rows__name">System architecture<small>Module tree &amp; GL pipeline</small></span><a class="link" href="ARCHITECTURE.md">Read guide</a></li>
+            <li><span class="rows__name">LUT modding<small>Author 33-cube .cube stocks</small></span><a class="link" href="MODDING.md">Read guide</a></li>
+            <li><span class="rows__name">Motion &amp; gimbal<small>Gyroflow .gcsv &amp; HID keys</small></span><a class="link" href="MOTION_CONTROL.md">Read guide</a></li>
+            <li><span class="rows__name">Post workflow<small>DNG negatives &amp; log</small></span><a class="link" href="POST_PRODUCTION.md">Read guide</a></li>
+          </ul>
+        </div>
+        <div class="span-6 start-7 halide-code-stack">
+          <div class="halide-code-card" data-fx="gradient-mesh" data-fx-seed="14">
+            <div class="halide-code-stage">
+              <pre class="halide-code-pre"><code>git clone https://github.com/sunjoy88/halide.git
+./gradlew testDebugUnitTest assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
+            </div>
+          </div>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide">Open on GitHub</a>
+            <a class="btn btn--secondary" href="ARCHITECTURE.md">Read docs</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid grid--split-top">
+        <div class="span-6">
+          <div class="section-head">
+            <h2 id="faq-h">Questions about Halide</h2>
+            <p class="t-lead">Device compatibility, storage folders, custom LUTs, and Gyroflow logs.</p>
+          </div>
+          <figure class="halide-side-visual" style="aspect-ratio: 960 / 736;">
+            <img src="assets/screens/halide-icon-macro.jpg" srcset="assets/screens/halide-icon-macro-480.jpg 480w, assets/screens/halide-icon-macro.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide rangefinder emblem sculpted in dark textured leather and brushed titanium" width="960" height="736" loading="lazy">
+          </figure>
+        </div>
+        <div class="span-6 start-7">
+          <div class="faq halide-faq-compact">
+            <div class="faq__item">
+              <h3>Which Android phones run Halide?</h3>
+              <p>Android 13+ handsets with Camera2 RAW support work across wide and tele lenses.</p>
+            </div>
+            <div class="faq__item">
+              <h3>Where are DNG and film photos saved?</h3>
+              <p>16-bit DNG negatives save to DCIM/Halide-RAW and JPEGs save to Pictures/Halide.</p>
+            </div>
+            <div class="faq__item">
+              <h3>Can filmmakers add custom film LUTs?</h3>
+              <p>Yes. Add 33-cube Cineon LUTs using the JSON preset schema in the modding guide.</p>
+            </div>
+            <div class="faq__item">
+              <h3>How does Cinema stabilization work?</h3>
+              <p>Halide logs 960 Hz accelerometer and gyro samples to a matching .gcsv sidecar.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="closing" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div>
+          <h2 id="close-h">Explore Halide source</h2>
+          <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 shaders, and GitHub Pages.</p>
+        </div>
+        <a class="btn btn--primary" href="#source">Explore source<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">Halide</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-5">
+          <img class="halide-brand-mark" src="assets/halide-icon-64.png" alt="Halide icon" width="24" height="24" loading="lazy">
+          <p class="footer__lede">Open Android RAW and 35mm cinema studio.</p>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Workflows</h3>
+          <ul>
+            <li><a href="#modes">Still RAW</a></li>
+            <li><a href="#modes">Cinema log</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Pipeline</h3>
+          <ul>
+            <li><a href="#pipeline">GLES3 debayer</a></li>
+            <li><a href="#optics">Zoom optics</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Modules</h3>
+          <ul>
+            <li><a href="#specs">Gradle tree</a></li>
+            <li><a href="#faq">Compatibility</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Guides</h3>
+          <ul>
+            <li><a href="https://github.com/sunjoy88/halide">GitHub repo</a></li>
+            <li><a href="ARCHITECTURE.md">Architecture</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Halide Camera Project</span>
+        <span>Android API 33+ · Camera2 RAW16 · OpenGL ES 3.0</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const links = [...document.querySelectorAll('.nav__links .nav__link')];
+  const targets = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if (!targets.length || !('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      links.forEach(a => {
+        const hit = a.getAttribute('href') === '#' + e.target.id;
+        a.classList.toggle('is-active', hit);
+        if (hit) a.setAttribute('aria-current', 'location');
+        else a.removeAttribute('aria-current');
+      });
+    }
+  }, { rootMargin: '-35% 0px -55% 0px' });
+  targets.forEach(t => io.observe(t));
+})();
+</script>
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+</body>
+</html>
