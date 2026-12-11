@@ -33,13 +33,28 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android 35, NDK 27.2, and CMake 3.22
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          SDKMGR="$(command -v sdkmanager || echo "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager")"
+          if [ ! -x "${SDKMGR}" ]; then
+            SDKMGR="$(find "${SDK_ROOT}" -name sdkmanager -type f 2>/dev/null | head -n1 || true)"
+          fi
+          if [ ! -x "${SDKMGR}" ]; then
+            curl -sSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            mkdir -p "${SDK_ROOT}/cmdline-tools/latest"
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-unpack
+            cp -R /tmp/cmdline-unpack/cmdline-tools/* "${SDK_ROOT}/cmdline-tools/latest/"
+            SDKMGR="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          (yes || true) | "${SDKMGR}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          "${SDKMGR}" --sdk_root="${SDK_ROOT}" --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -71,7 +86,6 @@ jobs:
             gh release upload "${RELEASE_TAG}" release-assets/* --clobber
           else
             gh release create "${RELEASE_TAG}" release-assets/* \
-              --target "${GITHUB_SHA}" \
               --title "Halide ${RELEASE_TAG}" \
               --latest \
               --notes "Halide Android RAW camera & 35mm cinema studio (${RELEASE_TAG}). Includes arm64-v8a debug APK (minSdk 33 / Android 13+) and SHA-256 checksums."
