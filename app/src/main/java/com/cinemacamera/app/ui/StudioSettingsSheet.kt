@@ -31,12 +31,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.diagnostics.IssueKind
 
 private enum class StudioTab(val label: String) {
     FILM_ROLL("ROLL"),
     VIDEO_LOG("VIDEO HW"),
     PRO_TOOLS("MOVES"),
-    CREDITS("CREDITS"),
+    CREDITS("ABOUT"),
 }
 
 /**
@@ -243,7 +244,35 @@ fun StudioSettingsSheet(
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                SectionLabel("Error Reports & User Feedback")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MicroTab(
+                        icon = MFilmIcons.Refresh,
+                        label = "REPORT BUG",
+                        selected = false,
+                        accent = FilmVermilion,
+                        onClick = {
+                            onDismiss()
+                            viewModel.openFeedbackSheet(IssueKind.BUG_REPORT)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    MicroTab(
+                        icon = MFilmIcons.FilmRoll,
+                        label = "SEND FEEDBACK",
+                        selected = true,
+                        onClick = {
+                            onDismiss()
+                            viewModel.openFeedbackSheet(IssueKind.FEEDBACK)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 SectionLabel("Third-Party Emulations & Open Licenses")
                 LabelText(creditsText, color = TextDim, size = 12, maxLines = 400)
             }

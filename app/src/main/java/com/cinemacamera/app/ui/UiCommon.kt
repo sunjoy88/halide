@@ -449,6 +449,8 @@ fun GlassField(
     numeric: Boolean = false,
     placeholder: String = "",
     leadingIcon: ImageVector? = null,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else 6,
 ) {
     val shape = RoundedCornerShape(SpecPillRadius)
     Row(
@@ -459,7 +461,7 @@ fun GlassField(
             .background(CardSurface)
             .border(1.dp, HairlineRule, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
         if (leadingIcon != null) {
             Icon(
@@ -470,14 +472,15 @@ fun GlassField(
             )
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
             if (value.isEmpty() && placeholder.isNotEmpty()) {
                 LabelText(text = placeholder, color = TextFaint, size = 13)
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                singleLine = true,
+                singleLine = singleLine,
+                maxLines = maxLines,
                 cursorBrush = SolidColor(FilmAmber),
                 keyboardOptions = if (numeric) {
                     KeyboardOptions(keyboardType = KeyboardType.Number)

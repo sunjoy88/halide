@@ -12,10 +12,18 @@ import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.RollState
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.cinemacamera.app.diagnostics.CrashRecord
+import com.cinemacamera.app.diagnostics.CrashRecorder
+import com.cinemacamera.app.diagnostics.DiagnosticsSanitizer
+import com.cinemacamera.app.diagnostics.FeedbackDraft
+import com.cinemacamera.app.diagnostics.GitHubIssueUrlBuilder
+import com.cinemacamera.app.diagnostics.IssueKind
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.StatFs
@@ -143,6 +151,10 @@ class MainViewModel @Inject constructor(
         .map { it.phase == EnginePhase.RECORDING }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val feedbackDraft = MutableStateFlow<FeedbackDraft?>(null)
+    val pendingCrash = MutableStateFlow<CrashRecord?>(CrashRecorder.readPendingCrash(context))
+    @Volatile private var lastReportableError: String? = null
+
     // --- Pro state -------------------------------------------------------
     val scopeConfig = MutableStateFlow(ScopeConfig())
     val waveform = MutableStateFlow<WaveformData?>(null)
@@ -235,6 +247,8 @@ class MainViewModel @Inject constructor(
             engine.state.collect { st ->
                 if (st.phase == EnginePhase.STREAMING) {
                     autoRecoveryAttempted = false
+                } else if (st.phase == EnginePhase.ERROR && !st.message.isNullOrBlank()) {
+                    lastReportableError = st.message
                 }
             }
         }
@@ -336,6 +350,95 @@ class MainViewModel @Inject constructor(
         autoRecoveryAttempted = false
         uiMessage.value = null
         launchStreamRestart()
+    }
+
+    fun openFeedbackSheet(
+        kind: IssueKind,
+        errorOverride: String? = null,
+        crash: CrashRecord? = null,
+    ) {
+        val settingsNow = engine.settings.value
+        val stateNow = engine.state.value
+        val sensorNow = engine.sensors.value.find { it.id == settingsNow.sensorId }
+            ?: engine.sensors.value.firstOrNull()
+        val effectiveErr = errorOverride ?: stateNow.message ?: lastReportableError
+        val snap = DiagnosticsSanitizer.captureSnapshot(
+            context = context,
+            settings = settingsNow,
+            engineState = stateNow,
+            probe = probeReport.value,
+            activeSensor = sensorNow,
+            errorSummary = effectiveErr,
+            crashTrace = crash?.stackTrace,
+        )
+        val diagMd = DiagnosticsSanitizer.formatMarkdown(snap)
+        val suggestedTitle = when {
+            crash != null -> "Crash: ${crash.exceptionClass}"
+            kind == IssueKind.BUG_REPORT && !effectiveErr.isNullOrBlank() -> effectiveErr.take(80)
+            else -> ""
+        }
+        val suggestedNotes = when {
+            crash != null -> "${crash.exceptionClass}: ${crash.message}".trim()
+            kind == IssueKind.BUG_REPORT && !effectiveErr.isNullOrBlank() -> "Error seen in Halide: $effectiveErr"
+            else -> ""
+        }
+        feedbackDraft.value = FeedbackDraft(
+            kind = kind,
+            title = suggestedTitle,
+            summaryOrNotes = suggestedNotes,
+            includeDiagnostics = true,
+            diagnosticsMarkdown = diagMd,
+            fromCrashReport = crash != null,
+        )
+    }
+
+    fun updateFeedbackDraft(transform: (FeedbackDraft) -> FeedbackDraft) {
+        val cur = feedbackDraft.value ?: return
+        feedbackDraft.value = transform(cur)
+    }
+
+    fun dismissFeedbackSheet() {
+        feedbackDraft.value = null
+    }
+
+    fun dismissPendingCrash() {
+        CrashRecorder.clearPendingCrash(context)
+        pendingCrash.value = null
+    }
+
+    fun copyIssueMarkdown(draft: FeedbackDraft) {
+        val payload = buildString {
+            if (draft.summaryOrNotes.isNotBlank()) appendLine(draft.summaryOrNotes.trim())
+            if (draft.kind == IssueKind.BUG_REPORT && draft.stepsToReproduce.isNotBlank()) {
+                appendLine()
+                appendLine(draft.stepsToReproduce.trim())
+            }
+            if (draft.includeDiagnostics && draft.diagnosticsMarkdown.isNotBlank()) {
+                appendLine()
+                appendLine(draft.diagnosticsMarkdown.trim())
+            }
+        }.trim()
+        copyToClipboard("Halide Diagnostics", payload)
+        uiMessage.value = "Diagnostic notes copied to clipboard"
+    }
+
+    fun buildFeedbackIssueUrlAndCopy(draft: FeedbackDraft): String {
+        if (draft.includeDiagnostics && draft.diagnosticsMarkdown.isNotBlank()) {
+            copyToClipboard("Halide Diagnostics", draft.diagnosticsMarkdown)
+        }
+        if (draft.fromCrashReport) {
+            dismissPendingCrash()
+        }
+        feedbackDraft.value = null
+        uiMessage.value = "Opening GitHub Issues (diagnostics copied if truncated)"
+        return GitHubIssueUrlBuilder.buildIssueUrl(draft)
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+        }
     }
 
     private fun launchStreamRestart() {

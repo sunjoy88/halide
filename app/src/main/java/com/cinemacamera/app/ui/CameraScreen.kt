@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.cinemacamera.app.DeviceHealth
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.diagnostics.IssueKind
 import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.AspectGuide
 import com.cinemacamera.domain.CaptureMode
@@ -137,6 +138,8 @@ fun CameraScreen(viewModel: MainViewModel) {
     val focusA by viewModel.focusA.collectAsState()
     val focusB by viewModel.focusB.collectAsState()
     val focusState by viewModel.focusState.collectAsState()
+    val feedbackDraft by viewModel.feedbackDraft.collectAsState()
+    val pendingCrash by viewModel.pendingCrash.collectAsState()
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var liveClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -194,8 +197,9 @@ fun CameraScreen(viewModel: MainViewModel) {
         viewModel.setDisplayRotationDegrees(displayRotDeg)
     }
 
-    BackHandler(enabled = activeSheet != ActiveSheet.NONE || filmStripExpanded || zoomExpanded) {
+    BackHandler(enabled = feedbackDraft != null || activeSheet != ActiveSheet.NONE || filmStripExpanded || zoomExpanded) {
         when {
+            feedbackDraft != null -> viewModel.dismissFeedbackSheet()
             activeSheet != ActiveSheet.NONE -> activeSheet = ActiveSheet.NONE
             filmStripExpanded -> filmStripExpanded = false
             zoomExpanded -> zoomExpanded = false
@@ -387,11 +391,14 @@ fun CameraScreen(viewModel: MainViewModel) {
                             )
                         }
 
-                        TransientBanner(
-                            message = uiMessage ?: engineState.message,
-                            onDismiss = { viewModel.uiMessage.value = null },
-                            actionLabel = if (engineState.phase == EnginePhase.ERROR) "RETRY" else null,
-                            onAction = { viewModel.retryCameraStream() },
+                        CameraStatusBannerHost(
+                            uiMessage = uiMessage,
+                            engineState = engineState,
+                            pendingCrash = pendingCrash,
+                            onDismissUiMessage = { viewModel.uiMessage.value = null },
+                            onDismissCrash = { viewModel.dismissPendingCrash() },
+                            onRetry = { viewModel.retryCameraStream() },
+                            onReport = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = if (focusState.locked) 46.dp else 10.dp),
@@ -508,11 +515,14 @@ fun CameraScreen(viewModel: MainViewModel) {
                         )
                     }
 
-                    TransientBanner(
-                        message = uiMessage ?: engineState.message,
-                        onDismiss = { viewModel.uiMessage.value = null },
-                        actionLabel = if (engineState.phase == EnginePhase.ERROR) "RETRY" else null,
-                        onAction = { viewModel.retryCameraStream() },
+                    CameraStatusBannerHost(
+                        uiMessage = uiMessage,
+                        engineState = engineState,
+                        pendingCrash = pendingCrash,
+                        onDismissUiMessage = { viewModel.uiMessage.value = null },
+                        onDismissCrash = { viewModel.dismissPendingCrash() },
+                        onRetry = { viewModel.retryCameraStream() },
+                        onReport = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = if (focusState.locked) 84.dp else 48.dp),
@@ -651,6 +661,22 @@ fun CameraScreen(viewModel: MainViewModel) {
             viewModel = viewModel,
             onDismiss = { activeSheet = ActiveSheet.NONE },
         )
+
+        feedbackDraft?.let { draft ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                FeedbackSheet(
+                    draft = draft,
+                    viewModel = viewModel,
+                    isLandscape = isLandscape,
+                    onDismiss = { viewModel.dismissFeedbackSheet() },
+                    modifier = if (isLandscape) {
+                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.56f)
+                    } else {
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.76f)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -1707,12 +1733,56 @@ private fun GalleryThumbButton(
 }
 
 @Composable
+private fun CameraStatusBannerHost(
+    uiMessage: String?,
+    engineState: com.cinemacamera.domain.EngineState,
+    pendingCrash: com.cinemacamera.app.diagnostics.CrashRecord?,
+    onDismissUiMessage: () -> Unit,
+    onDismissCrash: () -> Unit,
+    onRetry: () -> Unit,
+    onReport: (errorMessage: String?, crash: com.cinemacamera.app.diagnostics.CrashRecord?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bannerCrash = pendingCrash.takeIf {
+        engineState.phase != EnginePhase.ERROR && uiMessage == null && it != null
+    }
+    TransientBanner(
+        message = when {
+            bannerCrash != null -> "Halide recovered from an unexpected close"
+            else -> uiMessage ?: engineState.message
+        },
+        onDismiss = {
+            if (bannerCrash != null) onDismissCrash() else onDismissUiMessage()
+        },
+        actionLabel = when {
+            engineState.phase == EnginePhase.ERROR -> "RETRY"
+            bannerCrash != null -> "REPORT"
+            else -> null
+        },
+        onAction = {
+            if (bannerCrash != null) onReport(null, bannerCrash) else onRetry()
+        },
+        secondaryActionLabel = when {
+            engineState.phase == EnginePhase.ERROR -> "REPORT"
+            bannerCrash != null -> "DISMISS"
+            else -> null
+        },
+        onSecondaryAction = {
+            if (engineState.phase == EnginePhase.ERROR) onReport(engineState.message, null) else if (bannerCrash != null) onDismissCrash()
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun TransientBanner(
     message: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
@@ -1722,14 +1792,14 @@ private fun TransientBanner(
     ) {
         Row(
             modifier = Modifier
-                .widthIn(max = 360.dp)
+                .widthIn(max = 380.dp)
                 .clip(RoundedCornerShape(SpecPillRadius))
                 .background(Color(0xEE15171A))
                 .border(1.dp, FilmAmber.copy(alpha = 0.7f), RoundedCornerShape(SpecPillRadius))
                 .clickable(onClick = onDismiss)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             LabelText(
                 text = message ?: "",
@@ -1744,17 +1814,24 @@ private fun TransientBanner(
                         .clip(RoundedCornerShape(6.dp))
                         .background(FilmAmber)
                         .clickable(onClick = onAction)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = MFilmIcons.Refresh,
-                        contentDescription = actionLabel,
-                        tint = Color.Black,
-                        modifier = Modifier.size(11.dp),
-                    )
                     MonoText(actionLabel, color = Color.Black, size = 10, weight = FontWeight.Bold)
+                }
+            }
+            if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(CardSurface)
+                        .border(1.dp, HairlineRule, RoundedCornerShape(6.dp))
+                        .clickable(onClick = onSecondaryAction)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MonoText(secondaryActionLabel, color = TextPrimary, size = 10, weight = FontWeight.Bold)
                 }
             }
         }
