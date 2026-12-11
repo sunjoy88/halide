@@ -321,9 +321,9 @@ html[data-buttons] .btn--secondary:hover {
     <div class="wrap">
       <div class="hero-text grid hero__grid">
         <div class="hero__text span-6">
-          <p class="hero-notice">v0.1.0 · Android 13+ Camera2 RAW16 and GLES3</p>
+          <p class="hero-notice">v0.1.1 · Android 13+ Camera2 RAW16 and GLES3</p>
           <h1 id="hero-h">RAW cinema camera for Android</h1>
-          <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage graded live with 68 analog film stocks.</p>
+          <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage with 68 live film previews, tap-to-focus AF lock, and Pro scopes.</p>
           <div class="btn-row">
             <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
             <a class="btn btn--secondary" href="#source">View source</a>
@@ -362,23 +362,23 @@ html[data-buttons] .btn--secondary:hover {
           </div>
           <div class="halide-tab-panels">
             <div class="halide-tab-panel" id="panel-still" role="tabpanel" aria-labelledby="tab-still" tabindex="0">
-              <span class="halide-tab-meta">STILL · DNG + FILM JPEG · PORTRA 400</span>
-              <p>Keep the shutter, optical zoom pills, and active film stock inside your thumb zone while metering highlights.</p>
+              <span class="halide-tab-meta">STILL · DNG + JPEG · LIVE FILM PREVIEWS</span>
+              <p>Preview all 68 film stocks on sample plates, tap to focus or double-tap to lock AF, and save paired 16-bit DNG negatives.</p>
               <a class="link" href="#pipeline">See shader pipeline</a>
             </div>
             <div class="halide-tab-panel" id="panel-cine" role="tabpanel" aria-labelledby="tab-cine" tabindex="0" hidden>
-              <span class="halide-tab-meta">CINE · 30P · 180 DEG · REC709 / HLG / LOG</span>
-              <p>Switch to horizontal cinema controls with a slim 88dp rail, stereo audio meters, and A-B focus pulls.</p>
+              <span class="halide-tab-meta">CINE · 10-BIT HEVC LOG &amp; CINEMADNG · 48KHZ</span>
+              <p>Record Main10 log or CinemaDNG sequences with stereo LPCM meters, SMPTE timecode, and A-B focus/exposure/zoom pulls.</p>
               <a class="link" href="#specs">Inspect module map</a>
             </div>
             <div class="halide-tab-panel" id="panel-optics" role="tabpanel" aria-labelledby="tab-optics" tabindex="0" hidden>
-              <span class="halide-tab-meta">OPTICS · B0 23MM · B3 100MM · B4 15MM</span>
-              <p>Select physical sub-cameras by focal length, toggle aspect crop guides, and dial push-pull EV bias.</p>
+              <span class="halide-tab-meta">SCOPES · IRE WFM · FALSE COLOR · PEAKING</span>
+              <p>Switch physical lenses along one zoom rail, load custom .cube LUTs, dial halation/grain, and frame with 2.39:1 / 65:24 guides.</p>
               <a class="link" href="#optics">Inspect optical controls</a>
             </div>
             <div class="halide-tab-panel" id="panel-roll" role="tabpanel" aria-labelledby="tab-roll" tabindex="0" hidden>
-              <span class="halide-tab-meta">DARKROOM · 12 / 24 / 36 EXP · DCIM/Halide-RAW</span>
-              <p>Shoot deliberately on encrypted virtual rolls or review finished DNG negatives inside the contact sheet.</p>
+              <span class="halide-tab-meta">DARKROOM · 12/24/36 EXP · GCSV · LAN REMOTE</span>
+              <p>Shoot blind analog rolls with quartz date stamps, capture 960 Hz Gyroflow logs, and trigger capture via gimbal or Wi-Fi.</p>
               <a class="link" href="#faq">Read roll workflow</a>
             </div>
           </div>
@@ -412,7 +412,7 @@ html[data-buttons] .btn--secondary:hover {
       <div class="grid">
         <article class="card card--row card--open span-6">
           <h3>Debayer Camera2 RAW live</h3>
-          <p>GLES3 shaders unpack RGGB, BGGR, GRBG, and GBRG patterns before 33-cube grading.</p>
+          <p>GLES3 shaders unpack Bayer RAW before 33-cube Cineon LUTs, inspired by HNGSeries' M-film Magic Lantern project.</p>
           <div class="panel">
             <div class="dg" data-dg-ground="dots" data-diagram='{
               "layout": "lanes",
@@ -432,7 +432,7 @@ html[data-buttons] .btn--secondary:hover {
         </article>
         <article class="card card--row card--open span-6">
           <h3>Check film exposure by IRE</h3>
-          <p>Every third frame feeds a calibrated 240 by 128 luma waveform and clipping overlay.</p>
+          <p>Real-time 240×128 waveform, False Color, Zebras, Peaking, and tap-to-focus with double-tap AF lock.</p>
           <div class="panel halide-panel-shot">
             <img class="frame__img" src="assets/screens/halide-wfm-scope.jpg" srcset="assets/screens/halide-wfm-scope-480.jpg 480w, assets/screens/halide-wfm-scope.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Calibrated green IRE luma waveform overlay metering exposure in real time" width="960" height="520" loading="lazy">
           </div>
@@ -450,14 +450,14 @@ html[data-buttons] .btn--secondary:hover {
       <div class="grid">
         <article class="card card--row card--open span-6">
           <h3>Switch physical camera optics</h3>
-          <p>Enumerates discrete physical sub-cameras from ultra-wide to tele behind one zoom rail.</p>
+          <p>Multi-lens ultra-wide to tele rail, manual ISO/shutter angle, custom .cube LUTs, and A-B focus pulls.</p>
           <div class="panel halide-panel-shot halide-panel-shot--optics">
             <img class="frame__img" src="assets/screens/halide-optics-crop.jpg" srcset="assets/screens/halide-optics-crop-480.jpg 480w, assets/screens/halide-optics-crop.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Physical sub-camera selector buttons and aspect ratio guides" width="960" height="645" loading="lazy">
           </div>
         </article>
         <article class="card card--row card--open span-6">
           <h3>Drive cinema gimbal and LAN</h3>
-          <p>Runs an offline LAN finder, logs 960 Hz gyroscopes, and pairs DJI Osmo triggers.</p>
+          <p>12/24/36-exp analog rolls, 960 Hz Gyroflow .gcsv telemetry, DJI Osmo triggers, and Ktor LAN remote.</p>
           <div class="panel halide-panel-shot halide-panel-shot--sheet">
             <img class="frame__img" src="assets/screens/halide-rolls-crop.jpg" srcset="assets/screens/halide-rolls-crop-480.jpg 480w, assets/screens/halide-rolls-crop.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Multi-exposure gallery contact sheet showing saved 4096x3072 RAW+JPEG pairs" width="960" height="710" loading="lazy">
           </div>
@@ -480,10 +480,10 @@ html[data-buttons] .btn--secondary:hover {
         </div>
         <div class="span-6 start-7">
           <ul class="rows halide-rows-compact">
-            <li><span class="rows__name">:app<small>Compose UI &amp; LUT repos</small></span><span class="rows__value">Compose UI</span></li>
-            <li><span class="rows__name">:core-domain<small>CameraEngine &amp; Timecode</small></span><span class="rows__value">Domain API</span></li>
-            <li><span class="rows__name">:core-camera<small>RAW16 GLSL &amp; HEVC core</small></span><span class="rows__value">API 33+ NDK</span></li>
-            <li><span class="rows__name">:core-motion<small>960 Hz .gcsv v1.3 logger</small></span><span class="rows__value">IMU .gcsv</span></li>
+            <li><span class="rows__name">:app<small>Compose UI, 68 LUT previews &amp; rolls</small></span><span class="rows__value">Compose UI</span></li>
+            <li><span class="rows__name">:core-domain<small>Tap AF/Lock, Timecode &amp; optics</small></span><span class="rows__value">Domain API</span></li>
+            <li><span class="rows__name">:core-camera<small>RAW16 GLSL, DNG &amp; Main10 HEVC</small></span><span class="rows__value">API 33+ NDK</span></li>
+            <li><span class="rows__name">:core-motion<small>960 Hz .gcsv v1.3 gyro logger</small></span><span class="rows__value">IMU .gcsv</span></li>
             <li><span class="rows__name">:core-gimbal<small>Bluetooth HID DJI triggers</small></span><span class="rows__value">HID Gimbal</span></li>
             <li><span class="rows__name">:core-remote<small>Ktor LAN finder &amp; WebSocket</small></span><span class="rows__value">Ktor WS UI</span></li>
           </ul>
@@ -501,10 +501,10 @@ html[data-buttons] .btn--secondary:hover {
             <p class="t-lead">Install the prebuilt Android 13+ APK from Releases or build directly from Gradle.</p>
           </div>
           <ul class="rows halide-rows-compact">
-            <li><span class="rows__name">Latest release APK<small>v0.1.0 arm64-v8a build &amp; notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
-            <li><span class="rows__name">System architecture<small>Module tree &amp; GL pipeline</small></span><a class="link" href="ARCHITECTURE.md">Read guide</a></li>
-            <li><span class="rows__name">LUT modding<small>Author 33-cube .cube stocks</small></span><a class="link" href="MODDING.md">Read guide</a></li>
-            <li><span class="rows__name">Post workflow<small>DNG negatives &amp; Gyroflow</small></span><a class="link" href="POST_PRODUCTION.md">Read guide</a></li>
+            <li><span class="rows__name">Latest release APK<small>v0.1.1 arm64-v8a build &amp; notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
+            <li><span class="rows__name">M-film Magic Lantern<small>Inspired by HNGSeries/mfilm-canon-film-simulation</small></span><a class="link" href="https://github.com/HNGSeries/mfilm-canon-film-simulation">Origin project</a></li>
+            <li><span class="rows__name">LUT modding &amp; guides<small>Author 33-cube .cube film stocks</small></span><a class="link" href="https://github.com/sunjoy88/halide/tree/main/docs">Read docs</a></li>
+            <li><span class="rows__name">Post workflow<small>DNG negatives &amp; Gyroflow sync</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Read guide</a></li>
           </ul>
         </div>
         <div class="span-6 start-7 halide-code-stack">
@@ -540,19 +540,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
           <div class="faq halide-faq-compact">
             <div class="faq__item">
               <h3>Which Android phones run Halide?</h3>
-              <p>Android 13+ handsets with Camera2 RAW support work across wide and tele lenses.</p>
+              <p>Android 13+ handsets with Camera2 RAW support work across wide and tele lenses, with tap-to-focus and double-tap AF lock.</p>
+            </div>
+            <div class="faq__item">
+              <h3>Where did Halide's film engine originate?</h3>
+              <p>Halide was inspired by the M-film Magic Lantern project by HNGSeries (mfilm-canon-film-simulation).</p>
             </div>
             <div class="faq__item">
               <h3>Where are DNG and film photos saved?</h3>
-              <p>16-bit DNG negatives save to DCIM/Halide-RAW and JPEGs save to Pictures/Halide.</p>
+              <p>16-bit DNG negatives save to DCIM/Halide-RAW and developed film JPEGs save to Pictures/Halide.</p>
             </div>
             <div class="faq__item">
               <h3>Can filmmakers add custom film LUTs?</h3>
-              <p>Yes. Add 33-cube Cineon LUTs using the JSON preset schema in the modding guide.</p>
-            </div>
-            <div class="faq__item">
-              <h3>How does Cinema stabilization work?</h3>
-              <p>Halide logs 960 Hz accelerometer and gyro samples to a matching .gcsv sidecar.</p>
+              <p>Yes. Import any 33-cube .cube LUT via picker or add Cineon LUTs using the catalog JSON schema.</p>
             </div>
           </div>
         </div>
@@ -566,8 +566,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
     <div class="closing__cta close--word">
       <div class="section-head--split">
         <div>
-          <h2 id="close-h">Download Halide v0.1.0</h2>
-          <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 shaders, and prebuilt APKs.</p>
+          <h2 id="close-h">Download Halide v0.1.1</h2>
+          <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 film simulation, and prebuilt APKs.</p>
         </div>
         <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
       </div>
@@ -604,12 +604,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
           <h3>Guides</h3>
           <ul>
             <li><a href="https://github.com/sunjoy88/halide/releases/latest">Latest release</a></li>
-            <li><a href="https://github.com/sunjoy88/halide">GitHub repo</a></li>
+            <li><a href="https://github.com/HNGSeries/mfilm-canon-film-simulation">M-film by HNGSeries</a></li>
           </ul>
         </div>
       </div>
       <div class="footer__legal">
-        <span>&copy; 2026 Halide Camera Project</span>
+        <span>&copy; 2026 Halide Camera Project · Inspired by HNGSeries mfilm-canon-film-simulation</span>
         <span>Android API 33+ · Camera2 RAW16 · OpenGL ES 3.0</span>
       </div>
     </div>

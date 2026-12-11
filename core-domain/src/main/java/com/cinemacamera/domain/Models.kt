@@ -59,3 +59,14 @@ data class GimbalState(
     val deviceName: String? = null,
     val transport: String? = null,
 )
+
+enum class AfPointStatus { CONTINUOUS, SEARCHING, FOCUSED, LOCKED, FAILED }
+
+data class FocusPointState(
+    val normX: Float = 0.5f,
+    val normY: Float = 0.5f,
+    val status: AfPointStatus = AfPointStatus.CONTINUOUS,
+    val locked: Boolean = false,
+    val focusDiopters: Float = -1f,
+    val updatedAtMs: Long = 0L,
+)

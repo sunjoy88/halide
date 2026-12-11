@@ -10,11 +10,11 @@ An open-source Android RAW camera and 35mm cinema studio built with Jetpack Comp
 
 ## Features
 
-- **Native RAW & Color Pipeline (`:core-camera`)**: Single-pass GPU OpenGL ES 3.0 Bayer CFA debayering (`RGGB`, `BGGR`, `GRBG`, `GBRG`), `33³` Cineon 3D `.cube` film LUTs, halation, chromatic aberrations, and grain synthesis in C++ (`gl_debayer.cpp`, `film_renderer.cpp`).
-- **68 Film Stocks & Roll Darkroom (`:app`, `:core-domain`)**: Switch presets on the fly or load fixed `12`, `24`, or `36`-exposure virtual rolls (`RollRepository.kt`), saving 16-bit DNG negatives to `DCIM/Halide-RAW/` and developed film JPEGs to `Pictures/Halide/`.
-- **Single-Handed Adaptive Finder (`:app`)**: Edge-to-edge finder with translucent telemetry HUDs, calibrated 240×128 IRE luma waveform scope, multi-lens physical zoom rail (`0.7×` ultra-wide through optical `1×`–`4.4×`+ tele), A-B focus pulls, and adaptive portrait/landscape chrome.
+- **Native RAW & Color Pipeline (`:core-camera`)**: Single-pass GPU OpenGL ES 3.0 Bayer CFA debayering (`RGGB`, `BGGR`, `GRBG`, `GBRG`), `33³` Cineon 3D `.cube` film LUTs, halation, chromatic aberrations, and grain synthesis in C++ (`gl_debayer.cpp`, `film_renderer.cpp`), inspired by the **M-film Magic Lantern project by HNGSeries** ([`mfilm-canon-film-simulation`](https://github.com/HNGSeries/mfilm-canon-film-simulation)).
+- **68 Film Stocks, Output Previews & Roll Darkroom (`:app`, `:core-domain`)**: Preview each stock's graded look in both the Quick View strip and 68-stock shelf, switch stocks on the fly or load fixed `12`, `24`, or `36`-exposure virtual rolls (`RollRepository.kt`), saving 16-bit DNG negatives to `DCIM/Halide-RAW/` and developed film JPEGs to `Pictures/Halide/`.
+- **Single-Handed Adaptive Finder, Tap-to-Focus & AF Lock (`:app`, `:core-camera`)**: Edge-to-edge finder with translucent telemetry HUDs, calibrated 240×128 IRE luma waveform scope, False Color, Zebras, Focus Peaking, multi-lens physical zoom rail (`0.6×` ultra-wide through optical `1×`–`4.4×`+ tele), single-tap AF metering, double-tap AF Lock, and A-B focus pulls.
 - **Cinema Log & Stabilized Capture (`:core-camera`, `:core-motion`)**: `8-bit` / `10-bit Main10` hardware `AMediaCodec` HEVC encoding paired with 48 kHz LPCM audio and high-rate Gyroflow `.gcsv v1.3` IMU telemetry.
-- **Gimbal & LAN Remote (`:core-gimbal`, `:core-remote`)**: Offline browser director controller with WebSocket telemetry plus DJI Osmo Mobile BLE/HID shutter integration.
+- Offline browser director controller & keyframe sequences (`:core-remote`) + DJI Osmo Mobile BLE/HID shutter trigger (`:core-gimbal`) + resilient Camera2 background/foreground stream recovery.
 
 ## Modules
 
@@ -51,6 +51,10 @@ Only `arm64-v8a` native binaries are built.
 - Custom LUTs & modding: [`docs/MODDING.md`](docs/MODDING.md)
 - Motion & gimbal control: [`docs/MOTION_CONTROL.md`](docs/MOTION_CONTROL.md)
 - Post-production DNG & Gyroflow workflow: [`docs/POST_PRODUCTION.md`](docs/POST_PRODUCTION.md)
+
+## Inspiration & Credits
+
+Halide's analog film emulation pipeline and calibrated Cineon stock catalog were inspired by the **M-film Magic Lantern project by HNGSeries** ([`HNGSeries/mfilm-canon-film-simulation`](https://github.com/HNGSeries/mfilm-canon-film-simulation)). See [`app/src/main/assets/films/THIRD_PARTY.md`](app/src/main/assets/films/THIRD_PARTY.md) for bundled LUT attributions (`CC BY-SA 4.0`).
 
 ## License
 

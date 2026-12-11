@@ -487,4 +487,35 @@ object MFilmIcons {
             }
         }
     }
+
+    /** Lucide `<Lock />` */
+    val Lock: ImageVector by lazy {
+        strokeIcon("Lock") {
+            strokePath {
+                roundedRect(3f, 11f, 18f, 11f, 2f)
+                moveTo(7f, 11f)
+                lineTo(7f, 7f)
+                arcTo(5f, 5f, 0f, false, true, 17f, 7f)
+                lineTo(17f, 11f)
+            }
+        }
+    }
+
+    /** Lucide `<RefreshCw />` */
+    val Refresh: ImageVector by lazy {
+        strokeIcon("Refresh") {
+            strokePath {
+                moveTo(21f, 12f)
+                arcTo(9f, 9f, 0f, false, true, 9f, 20.49f)
+                moveTo(3f, 12f)
+                arcTo(9f, 9f, 0f, false, true, 15f, 3.51f)
+                moveTo(21f, 3f)
+                lineTo(21f, 8f)
+                lineTo(16f, 8f)
+                moveTo(3f, 21f)
+                lineTo(3f, 16f)
+                lineTo(8f, 16f)
+            }
+        }
+    }
 }

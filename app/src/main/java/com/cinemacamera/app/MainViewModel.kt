@@ -1,10 +1,12 @@
 package com.cinemacamera.app
 
+import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.AspectGuide
 import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.ColorPipelineMode
 import com.cinemacamera.domain.FilmLookParams
 import com.cinemacamera.domain.FilmStock
+import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
@@ -12,6 +14,7 @@ import com.cinemacamera.domain.RollState
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.PowerManager
@@ -119,6 +122,7 @@ class MainViewModel @Inject constructor(
     private val timecodeSource: TimecodeSource,
     private val remoteServer: RemoteServer,
     val filmRepo: FilmRepository,
+    private val filmPreviewRenderer: FilmPreviewRenderer,
     val rollRepo: RollRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), RemoteController {
@@ -183,9 +187,15 @@ class MainViewModel @Inject constructor(
     }
 
     private var permissionsGranted = false
+    private var engineInitialized = false
     private var streamStarted = false
+    @Volatile private var isAppForeground = true
+    private var autoRecoveryAttempted = false
+    private var lifecycleJob: Job? = null
     private var waveformJob: Job? = null
     private var zoomSwitchJob: Job? = null
+
+    val focusState: StateFlow<FocusPointState> get() = engine.focusState
 
     /** Context captured at record-start, consumed at record-stop to write the JSON sidecar. */
     private data class ActiveTake(
@@ -220,6 +230,13 @@ class MainViewModel @Inject constructor(
         if (scopeConfig.value.waveform) startWaveformPolling()
         viewModelScope.launch {
             engine.settings.map { it.previewLutName }.distinctUntilChanged().collect { applyLut(it) }
+        }
+        viewModelScope.launch {
+            engine.state.collect { st ->
+                if (st.phase == EnginePhase.STREAMING) {
+                    autoRecoveryAttempted = false
+                }
+            }
         }
         viewModelScope.launch {
             while (true) {
@@ -265,6 +282,7 @@ class MainViewModel @Inject constructor(
         permissionsGranted = true
         viewModelScope.launch {
             probeReport.value = engine.initialize()
+            engineInitialized = true
             // Restore persisted CaptureSettings (if any) over engine.initialize()'s
             // freshly-probed defaults, before the stream starts.
             val saved = withContext(Dispatchers.IO) { settingsStore.load() }
@@ -281,14 +299,73 @@ class MainViewModel @Inject constructor(
                 uiMessage.value = "Microphone permission denied — recording video only"
             }
             gimbal.start()
-            if (!streamStarted) {
+            remoteServer.start(this@MainViewModel)
+            if (!streamStarted && isAppForeground) {
                 streamStarted = true
-                // The stream no longer needs a HAL preview surface; the GL
-                // viewfinder attaches/detaches independently.
                 engine.startStream(null)
-                remoteServer.start(this@MainViewModel)
             }
         }
+    }
+
+    fun onAppBackgrounded() {
+        isAppForeground = false
+        zoomSwitchJob?.cancel()
+        if (!permissionsGranted || !engineInitialized) return
+        val prev = lifecycleJob
+        lifecycleJob = viewModelScope.launch {
+            prev?.join()
+            if (isRecording.value) {
+                stopActiveRecordingInternal()
+            }
+            engine.stopStream()
+        }
+    }
+
+    fun onAppForegrounded() {
+        isAppForeground = true
+        if (!permissionsGranted || !engineInitialized) return
+        val phase = engine.state.value.phase
+        val needsStart = phase == EnginePhase.IDLE || (phase == EnginePhase.ERROR && !autoRecoveryAttempted)
+        if (!needsStart) return
+        if (phase == EnginePhase.ERROR) autoRecoveryAttempted = true
+        launchStreamRestart()
+    }
+
+    fun retryCameraStream() {
+        if (!permissionsGranted || !engineInitialized) return
+        autoRecoveryAttempted = false
+        uiMessage.value = null
+        launchStreamRestart()
+    }
+
+    private fun launchStreamRestart() {
+        val prev = lifecycleJob
+        lifecycleJob = viewModelScope.launch {
+            prev?.join()
+            if (!isAppForeground) return@launch
+            streamStarted = true
+            engine.startStream(null)
+            pushActiveFilmLook(reloadLut = true)
+            engine.setScopeConfig(scopeConfig.value)
+            val topo = zoomTopology.value
+            val currentId = engine.settings.value.sensorId
+            val resolved = OpticalZoomMapper.resolveZoom(topo, uiZoomRatio.value, lockedSensorId = currentId)
+            engine.setZoomRatio(resolved.sensorDigitalZoom)
+        }
+    }
+
+    fun tapToFocus(
+        normX: Float,
+        normY: Float,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        lockFocus: Boolean,
+    ) {
+        engine.tapToFocus(normX, normY, surfaceWidth, surfaceHeight, lockFocus)
+    }
+
+    fun unlockFocus() {
+        engine.unlockFocus()
     }
 
     fun onPreviewSurfaceAvailable(surface: Surface) = engine.setPreviewSurface(surface)
@@ -376,6 +453,9 @@ class MainViewModel @Inject constructor(
     }
 
     fun currentFilmStock(): FilmStock? = filmRepo.findStock(engine.settings.value.filmStockKey)
+
+    suspend fun loadFilmPreviewBitmap(stock: FilmStock): Bitmap? =
+        filmPreviewRenderer.getPreviewBitmap(stock)
 
     fun selectFilmStock(key: String) {
         filmRepo.recordRecent(key)
@@ -643,41 +723,43 @@ class MainViewModel @Inject constructor(
     /** Timecode of the running take, recomputed on demand for the HUD (time-of-day advances live). */
     fun currentTimecode(): Timecode = timecodeSource.currentTimecode(engine.settings.value.fps)
 
+    private suspend fun stopActiveRecordingInternal() {
+        val active = activeTake
+        if (active?.outputMode == OutputMode.CINEMA_DNG) {
+            val frames = engine.stopDngRecording()
+            val imuSamples = motion.stopSession()
+            val warn = if (imuSamples == 0L && frames > 0) " — WARNING: no IMU sync data" else ""
+            val tc = recordingStartTimecode.value?.let { " · TC $it" } ?: ""
+            uiMessage.value = "${active.videoFile.name}: $frames DNG frames, $imuSamples IMU samples$warn$tc"
+            withContext(Dispatchers.IO) { writeDngSidecar(active, frames, imuSamples) }
+            updateSlate { it.copy(take = it.take + 1) }
+            activeTake = null
+        } else {
+            val res = engine.stopRecording()
+            val imuSamples = motion.stopSession()
+            if (res == null) {
+                uiMessage.value = "Stop failed: not recording"
+                return
+            }
+            val take = res.videoFile.nameWithoutExtension
+            val warn = if (imuSamples == 0L && res.frameCount > 0) " — WARNING: no IMU sync data" else ""
+            val tc = recordingStartTimecode.value?.let { " · TC $it" } ?: ""
+            uiMessage.value = "$take: ${res.frameCount} frames, $imuSamples IMU samples$warn$tc"
+
+            // Write the slate sidecar and auto-increment the take number, but
+            // only for a take we actually started ourselves (defensive: engine
+            // could in theory report a stop we didn't initiate).
+            active?.let { a ->
+                withContext(Dispatchers.IO) { writeSlateSidecar(a, res, imuSamples) }
+                updateSlate { it.copy(take = it.take + 1) }
+            }
+            activeTake = null
+        }
+    }
+
     fun toggleRecording() {
         if (isRecording.value) {
-            viewModelScope.launch {
-                val active = activeTake
-                if (active?.outputMode == OutputMode.CINEMA_DNG) {
-                    val frames = engine.stopDngRecording()
-                    val imuSamples = motion.stopSession()
-                    val warn = if (imuSamples == 0L && frames > 0) " — WARNING: no IMU sync data" else ""
-                    val tc = recordingStartTimecode.value?.let { " · TC $it" } ?: ""
-                    uiMessage.value = "${active.videoFile.name}: $frames DNG frames, $imuSamples IMU samples$warn$tc"
-                    withContext(Dispatchers.IO) { writeDngSidecar(active, frames, imuSamples) }
-                    updateSlate { it.copy(take = it.take + 1) }
-                    activeTake = null
-                } else {
-                    val res = engine.stopRecording()
-                    val imuSamples = motion.stopSession()
-                    if (res == null) {
-                        uiMessage.value = "Stop failed: not recording"
-                        return@launch
-                    }
-                    val take = res.videoFile.nameWithoutExtension
-                    val warn = if (imuSamples == 0L && res.frameCount > 0) " — WARNING: no IMU sync data" else ""
-                    val tc = recordingStartTimecode.value?.let { " · TC $it" } ?: ""
-                    uiMessage.value = "$take: ${res.frameCount} frames, $imuSamples IMU samples$warn$tc"
-
-                    // Write the slate sidecar and auto-increment the take number, but
-                    // only for a take we actually started ourselves (defensive: engine
-                    // could in theory report a stop we didn't initiate).
-                    active?.let { a ->
-                        withContext(Dispatchers.IO) { writeSlateSidecar(a, res, imuSamples) }
-                        updateSlate { it.copy(take = it.take + 1) }
-                    }
-                    activeTake = null
-                }
-            }
+            viewModelScope.launch { stopActiveRecordingInternal() }
         } else {
             viewModelScope.launch {
                 val clipsDir = clipsDir()

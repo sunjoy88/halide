@@ -7,8 +7,10 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.media.ExifInterface
+import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.ColorPipelineMode
 import com.cinemacamera.domain.FilmLookParams
+import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.PhotoResult
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -19,6 +21,7 @@ import java.util.Locale
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -28,6 +31,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.hardware.camera2.params.TonemapCurve
@@ -94,6 +98,8 @@ class Camera2Engine @Inject constructor(
     override val settings: StateFlow<CaptureSettings> = _settings
     private val _audioLevels = MutableStateFlow(floatArrayOf(0f, 0f))
     override val audioLevels: StateFlow<FloatArray> = _audioLevels
+    private val _focusState = MutableStateFlow(FocusPointState())
+    override val focusState: StateFlow<FocusPointState> = _focusState
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val restartLock = Mutex()
@@ -150,6 +156,16 @@ class Camera2Engine @Inject constructor(
     @Volatile private var lastEncodeHeight: Int = 0
     @Volatile private var lastShadingPushNs: Long = 0L
     @Volatile private var shadingUploaded: Boolean = false
+    @Volatile private var intentionallyClosing: Boolean = false
+    @Volatile private var manualAfOverrideMode: Boolean = false
+    @Volatile private var afLockedRequested: Boolean = false
+    @Volatile private var activeAfRegion: MeteringRectangle? = null
+    @Volatile private var lastObservedFocusDiopters: Float = -1f
+    private var afTimeoutJob: Job? = null
+    private var afAutoReturnJob: Job? = null
+    private val afGeneration = AtomicLong(0)
+    private val afStateLock = Any()
+
     private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(
             session: CameraCaptureSession,
@@ -181,6 +197,24 @@ class Camera2Engine @Inject constructor(
             }
             maybePushWbGain(gain)
             maybePushShadingMap(result)
+
+            val lensDist = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+            if (lensDist != null && lensDist >= 0f) {
+                lastObservedFocusDiopters = lensDist
+            }
+            if (_focusState.value.status == AfPointStatus.SEARCHING) {
+                val afState = result.get(CaptureResult.CONTROL_AF_STATE)
+                if (afState == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
+                    afState == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED ||
+                    afState == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
+                ) {
+                    onAfConverged(
+                        gen = afGeneration.get(),
+                        focused = afState != CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED,
+                        lensDist = lensDist ?: lastObservedFocusDiopters,
+                    )
+                }
+            }
         }
     }
 
@@ -331,9 +365,20 @@ class Camera2Engine @Inject constructor(
     }
 
     @SuppressLint("MissingPermission")
-    override suspend fun startStream(previewSurface: Surface?) {
+    override suspend fun startStream(previewSurface: Surface?) = restartLock.withLock {
         probeReport ?: error("initialize() first")
+        intentionallyClosing = false
         previewSurface?.let { NativePipeline.setPreviewSurface(it) }
+        if (device != null && session != null &&
+            (_state.value.phase == EnginePhase.STREAMING || _state.value.phase == EnginePhase.RECORDING)
+        ) {
+            pushPreviewRotation()
+            return
+        }
+        stopStreamInternal()
+        pushLook()
+        pushFilmLookIfPresent(pushLut = false)
+        NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
         openAndConfigure()
     }
 
@@ -350,29 +395,45 @@ class Camera2Engine @Inject constructor(
         }.distinct()
 
         var lastErr: Exception? = null
-        for (id in fallbacks) {
-            try {
-                val dev = openCamera(id)
-                device = dev
-                characteristics = allChars[id] ?: manager.getCameraCharacteristics(id)
-                pushPreviewRotation()
-                configureSession(dev)
-                _state.value = EngineState(
-                    if (recording) EnginePhase.RECORDING else EnginePhase.STREAMING,
-                    cameraId = id,
-                    rawWidth = rawSize.width,
-                    rawHeight = rawSize.height,
-                    message = if (id == wanted) null else "Fell back from $wanted to $id",
-                )
-                startStatsJob()
-                return
-            } catch (e: Exception) {
-                lastErr = e
-                Log.w(TAG, "open/configure $id failed", e)
-                device?.close(); device = null
+        val retryDelays = CameraLifecyclePolicy.OPEN_RETRY_DELAYS_MS
+        for (attempt in 0..retryDelays.size) {
+            if (intentionallyClosing) return
+            for (id in fallbacks) {
+                if (intentionallyClosing) return
+                try {
+                    val dev = openCamera(id)
+                    device = dev
+                    characteristics = allChars[id] ?: manager.getCameraCharacteristics(id)
+                    pushPreviewRotation()
+                    configureSession(dev)
+                    _state.value = EngineState(
+                        if (recording) EnginePhase.RECORDING else EnginePhase.STREAMING,
+                        cameraId = id,
+                        rawWidth = rawSize.width,
+                        rawHeight = rawSize.height,
+                        message = if (id == wanted) null else "Fell back from $wanted to $id",
+                    )
+                    startStatsJob()
+                    return
+                } catch (e: Exception) {
+                    lastErr = e
+                    Log.w(TAG, "open/configure $id attempt=$attempt failed", e)
+                    runCatching { session?.close() }; session = null
+                    runCatching { device?.close() }; device = null
+                    runCatching { rawReader?.close() }; rawReader = null
+                    runCatching { dummyReader?.close() }; dummyReader = null
+                }
+            }
+            if (attempt < retryDelays.size &&
+                lastErr != null &&
+                CameraLifecyclePolicy.isRetryableOpenFailure(lastErr)
+            ) {
+                delay(retryDelays[attempt])
+            } else {
+                break
             }
         }
-        _state.value = EngineState(EnginePhase.ERROR, message = "Camera open failed: $lastErr")
+        _state.value = EngineState(EnginePhase.ERROR, message = "Camera open failed: ${lastErr?.message ?: lastErr}")
     }
 
     private suspend fun openCamera(id: String): CameraDevice =
@@ -383,19 +444,31 @@ class Camera2Engine @Inject constructor(
                 }
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
-                    if (cont.isActive) cont.resumeWithException(IllegalStateException("disconnected"))
-                    else onStreamLost("Camera disconnected")
+                    if (cont.isActive) {
+                        cont.resumeWithException(IllegalStateException("disconnected"))
+                    } else if (!intentionallyClosing) {
+                        onStreamLost("Camera disconnected — tap RETRY")
+                    }
                 }
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
-                    if (cont.isActive) cont.resumeWithException(IllegalStateException("open error $error"))
-                    else onStreamLost("Camera error $error")
+                    if (cont.isActive) {
+                        cont.resumeWithException(IllegalStateException("open error $error"))
+                    } else if (!intentionallyClosing) {
+                        onStreamLost(CameraLifecyclePolicy.formatCameraError(error))
+                    }
                 }
             })
         }
 
     private fun onStreamLost(why: String) {
-        session = null; device = null
+        statsJob?.cancel(); statsJob = null
+        afTimeoutJob?.cancel(); afTimeoutJob = null
+        afAutoReturnJob?.cancel(); afAutoReturnJob = null
+        session = null
+        device = null
+        runCatching { rawReader?.close() }; rawReader = null
+        runCatching { dummyReader?.close() }; dummyReader = null
         _state.value = EngineState(EnginePhase.ERROR, message = why)
     }
 
@@ -450,9 +523,19 @@ class Camera2Engine @Inject constructor(
         val dev = device ?: return
         val s = session ?: return
         try {
-            s.setRepeatingRequest(buildRequest(dev), captureCallback, camHandler)
+            s.setRepeatingRequest(buildRequest(dev, CaptureRequest.CONTROL_AF_TRIGGER_IDLE), captureCallback, camHandler)
         } catch (e: Exception) {
             Log.w(TAG, "setRepeatingRequest failed", e)
+        }
+    }
+
+    private fun submitAfTrigger(trigger: Int) {
+        val dev = device ?: return
+        val s = session ?: return
+        try {
+            s.capture(buildRequest(dev, trigger), captureCallback, camHandler)
+        } catch (e: Exception) {
+            Log.w(TAG, "AF trigger capture failed", e)
         }
     }
 
@@ -461,7 +544,7 @@ class Camera2Engine @Inject constructor(
      * per-stage opt-in, manual exposure with hard CFR via frame duration, and
      * manual focus / zoom hooks used by the V3 ramps.
      */
-    private fun buildRequest(dev: CameraDevice): CaptureRequest {
+    private fun buildRequest(dev: CameraDevice, afTrigger: Int = CaptureRequest.CONTROL_AF_TRIGGER_IDLE): CaptureRequest {
         val ch = characteristics!!
         val cfg = _settings.value
         val raw = rawReader!!.surface
@@ -541,12 +624,37 @@ class Camera2Engine @Inject constructor(
 
         // --- Focus ---
         val focus = dynFocus ?: cfg.focusDiopters
+        val maxAfRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+        val maxAeRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+        val region = activeAfRegion
         if (focus >= 0f) {
-            b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+            if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, CameraMetadata.CONTROL_AF_MODE_OFF)) {
+                b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+            }
             b.set(CaptureRequest.LENS_FOCUS_DISTANCE, focus)
-        } else if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES,
-                CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
-            b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            if (region != null && maxAeRegions > 0 && cfg.exposure.auto) {
+                b.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+            }
+        } else if (manualAfOverrideMode && region != null) {
+            if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, CameraMetadata.CONTROL_AF_MODE_AUTO)) {
+                b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+            } else if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
+                b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            }
+            if (maxAfRegions > 0) b.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+            if (maxAeRegions > 0 && cfg.exposure.auto) b.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+            if (afTrigger != CaptureRequest.CONTROL_AF_TRIGGER_IDLE) {
+                b.set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)
+            }
+        } else {
+            if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES,
+                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
+                b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            }
+            if (afTrigger != CaptureRequest.CONTROL_AF_TRIGGER_IDLE) {
+                b.set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)
+            }
         }
 
         val zoomRange = ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
@@ -588,6 +696,26 @@ class Camera2Engine @Inject constructor(
         if (needsRestart && recording) {
             _state.value = _state.value.copy(message = "Stop recording before switching sensor/resolution")
             return
+        }
+        if (needsRestart || applied.focusDiopters != old.focusDiopters) {
+            synchronized(afStateLock) {
+                afGeneration.incrementAndGet()
+                afTimeoutJob?.cancel(); afTimeoutJob = null
+                afAutoReturnJob?.cancel(); afAutoReturnJob = null
+                afLockedRequested = applied.focusDiopters >= 0f
+                manualAfOverrideMode = false
+                if (needsRestart) activeAfRegion = null
+                _focusState.value = if (applied.focusDiopters >= 0f && !needsRestart) {
+                    _focusState.value.copy(
+                        status = AfPointStatus.LOCKED,
+                        locked = true,
+                        focusDiopters = applied.focusDiopters,
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                } else {
+                    FocusPointState(status = AfPointStatus.CONTINUOUS)
+                }
+            }
         }
         _settings.value = applied
         pushLook()
@@ -1040,12 +1168,14 @@ class Camera2Engine @Inject constructor(
     private suspend fun stopStreamInternal() {
         cancelRamps()
         stopSequence()
+        afTimeoutJob?.cancel(); afTimeoutJob = null
+        afAutoReturnJob?.cancel(); afAutoReturnJob = null
         runCatching { session?.stopRepeating() }
-        session?.close(); session = null
+        runCatching { session?.close() }; session = null
         closeDevice()
-        rawReader?.close(); rawReader = null
-        dummyReader?.close(); dummyReader = null
-        statsJob?.cancel()
+        runCatching { rawReader?.close() }; rawReader = null
+        runCatching { dummyReader?.close() }; dummyReader = null
+        statsJob?.cancel(); statsJob = null
     }
 
     private suspend fun closeDevice() {
@@ -1056,9 +1186,169 @@ class Camera2Engine @Inject constructor(
         delay(150)
     }
 
-    override suspend fun stopStream() {
+    override suspend fun stopStream() = restartLock.withLock {
+        intentionallyClosing = true
         stopStreamInternal()
         _state.value = EngineState(EnginePhase.IDLE)
+    }
+
+    override fun tapToFocus(
+        normX: Float,
+        normY: Float,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        lockFocus: Boolean,
+    ) {
+        val ch = characteristics ?: return
+        if (device == null || session == null) return
+        val activeArray = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            ?: Rect(0, 0, rawSize.width, rawSize.height)
+        val sensorOrient = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        val facing = ch.get(CameraCharacteristics.LENS_FACING) ?: CameraCharacteristics.LENS_FACING_BACK
+        val rot = if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
+            (sensorOrient + displayRotationDeg) % 360
+        } else {
+            (sensorOrient - displayRotationDeg + 360) % 360
+        }
+        val sensorNorm = TapFocusMapper.surfaceTapToSensorNormalized(
+            tapNormX = normX,
+            tapNormY = normY,
+            surfaceW = surfaceWidth,
+            surfaceH = surfaceHeight,
+            rawW = rawSize.width,
+            rawH = rawSize.height,
+            previewRotDeg = rot,
+            digitalZoomRatio = dynZoom,
+        )
+        val box = TapFocusMapper.sensorNormalizedToMeteringBox(
+            sensorNorm = sensorNorm,
+            activeLeft = activeArray.left,
+            activeTop = activeArray.top,
+            activeRight = activeArray.right,
+            activeBottom = activeArray.bottom,
+        )
+        val rect = MeteringRectangle(
+            box.left,
+            box.top,
+            (box.right - box.left).coerceAtLeast(16),
+            (box.bottom - box.top).coerceAtLeast(16),
+            MeteringRectangle.METERING_WEIGHT_MAX,
+        )
+
+        val gen = afGeneration.incrementAndGet()
+        synchronized(afStateLock) {
+            afTimeoutJob?.cancel()
+            afAutoReturnJob?.cancel()
+            activeAfRegion = rect
+            manualAfOverrideMode = true
+            afLockedRequested = lockFocus
+            dynFocus = null
+            if (_settings.value.focusDiopters >= 0f) {
+                _settings.value = _settings.value.copy(focusDiopters = -1f)
+            }
+            _focusState.value = FocusPointState(
+                normX = normX.coerceIn(0f, 1f),
+                normY = normY.coerceIn(0f, 1f),
+                status = AfPointStatus.SEARCHING,
+                locked = false,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+        }
+
+        val afModes = ch.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
+        val fixedFocusOnly = (activeSensor?.minFocusDiopters ?: 0f) <= 0f &&
+            !afModes.contains(CameraMetadata.CONTROL_AF_MODE_AUTO) &&
+            !afModes.contains(CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+
+        updateRepeating()
+        if (fixedFocusOnly) {
+            onAfConverged(gen = gen, focused = true, lensDist = -1f)
+            return
+        }
+        submitAfTrigger(CaptureRequest.CONTROL_AF_TRIGGER_START)
+        afTimeoutJob = scope.launch {
+            delay(1100L)
+            onAfConverged(gen = gen, focused = true, lensDist = lastObservedFocusDiopters)
+        }
+    }
+
+    private fun onAfConverged(gen: Long, focused: Boolean, lensDist: Float) {
+        var lockRequested = false
+        synchronized(afStateLock) {
+            if (gen != afGeneration.get()) return
+            val cur = _focusState.value
+            if (cur.status != AfPointStatus.SEARCHING) return
+            afTimeoutJob?.cancel()
+            lockRequested = afLockedRequested
+            val finalDist = if (lensDist >= 0f) lensDist else lastObservedFocusDiopters
+            if (lockRequested) {
+                val minD = activeSensor?.minFocusDiopters ?: 0f
+                val afOffSupported = characteristics?.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                    ?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
+                if (minD > 0f && finalDist >= 0f && afOffSupported) {
+                    val clampedDist = finalDist.coerceIn(0f, minD)
+                    dynFocus = clampedDist
+                    _settings.value = _settings.value.copy(focusDiopters = clampedDist)
+                } else {
+                    manualAfOverrideMode = true
+                }
+                _focusState.value = cur.copy(
+                    status = AfPointStatus.LOCKED,
+                    locked = true,
+                    focusDiopters = finalDist,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+            } else {
+                _focusState.value = cur.copy(
+                    status = if (focused) AfPointStatus.FOCUSED else AfPointStatus.FAILED,
+                    locked = false,
+                    focusDiopters = finalDist,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+            }
+        }
+        if (lockRequested) {
+            updateRepeating()
+        } else {
+            afAutoReturnJob?.cancel()
+            afAutoReturnJob = scope.launch {
+                delay(3500L)
+                synchronized(afStateLock) {
+                    if (gen != afGeneration.get() || afLockedRequested) return@launch
+                    manualAfOverrideMode = false
+                    activeAfRegion = null
+                    _focusState.value = _focusState.value.copy(
+                        status = AfPointStatus.CONTINUOUS,
+                        locked = false,
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                }
+                submitAfTrigger(CaptureRequest.CONTROL_AF_TRIGGER_CANCEL)
+                updateRepeating()
+            }
+        }
+    }
+
+    override fun unlockFocus() {
+        synchronized(afStateLock) {
+            afGeneration.incrementAndGet()
+            afTimeoutJob?.cancel(); afTimeoutJob = null
+            afAutoReturnJob?.cancel(); afAutoReturnJob = null
+            afLockedRequested = false
+            manualAfOverrideMode = false
+            activeAfRegion = null
+            dynFocus = null
+            if (_settings.value.focusDiopters >= 0f) {
+                _settings.value = _settings.value.copy(focusDiopters = -1f)
+            }
+            _focusState.value = FocusPointState(
+                status = AfPointStatus.CONTINUOUS,
+                locked = false,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+        }
+        submitAfTrigger(CaptureRequest.CONTROL_AF_TRIGGER_CANCEL)
+        updateRepeating()
     }
 
     private fun applyWbWarmth(gain: FloatArray): FloatArray {

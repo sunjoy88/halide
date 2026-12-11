@@ -132,5 +132,14 @@ interface CameraEngine {
     /** Update physical device rotation in degrees (0/90/180/270) for upright still captures. */
     fun setDeviceOrientationDegrees(degrees: Int) {}
 
+    /** Current tap-to-focus / AF lock state for viewfinder reticle rendering. */
+    val focusState: StateFlow<FocusPointState>
+
+    /** Trigger tap-to-focus at normalized viewfinder coordinates; lock focus if [lockFocus] is true. */
+    fun tapToFocus(normX: Float, normY: Float, surfaceWidth: Int, surfaceHeight: Int, lockFocus: Boolean)
+
+    /** Release AF lock / manual point override back to continuous autofocus. */
+    fun unlockFocus()
+
     fun close()
 }

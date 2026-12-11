@@ -7,16 +7,20 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -57,13 +62,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -71,15 +81,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.cinemacamera.app.DeviceHealth
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.AspectGuide
 import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.CaptureSettings
 import com.cinemacamera.domain.ColorPipelineMode
+import com.cinemacamera.domain.EnginePhase
 import com.cinemacamera.domain.FilmStock
+import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.RollState
 import com.cinemacamera.domain.SlateInfo
@@ -121,6 +136,7 @@ fun CameraScreen(viewModel: MainViewModel) {
     val equivFocalMm by viewModel.displayEquivFocalMm.collectAsState()
     val focusA by viewModel.focusA.collectAsState()
     val focusB by viewModel.focusB.collectAsState()
+    val focusState by viewModel.focusState.collectAsState()
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var liveClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -230,6 +246,10 @@ fun CameraScreen(viewModel: MainViewModel) {
                             guideAspect = settings.guideAspect,
                             flashActive = flashActive,
                             isRecording = isRecording,
+                            focusState = focusState,
+                            onTapFocus = { nx, ny, w, h, lock ->
+                                viewModel.tapToFocus(nx, ny, w, h, lock)
+                            },
                         )
                     }
 
@@ -330,6 +350,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                                         stocks = quickStripStocks,
                                         activeStockKey = settings.filmStockKey,
                                         isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
+                                        previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
                                         onSelectStock = { viewModel.selectFilmStock(it.key) },
                                         onOpenAll = {
                                             filmStripExpanded = false
@@ -356,12 +377,24 @@ fun CameraScreen(viewModel: MainViewModel) {
                             )
                         }
 
+                        if (focusState.locked) {
+                            AfLockBadge(
+                                focusDiopters = focusState.focusDiopters,
+                                onUnlock = { viewModel.unlockFocus() },
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 10.dp),
+                            )
+                        }
+
                         TransientBanner(
                             message = uiMessage ?: engineState.message,
                             onDismiss = { viewModel.uiMessage.value = null },
+                            actionLabel = if (engineState.phase == EnginePhase.ERROR) "RETRY" else null,
+                            onAction = { viewModel.retryCameraStream() },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 10.dp),
+                                .padding(top = if (focusState.locked) 46.dp else 10.dp),
                         )
                     }
                 }
@@ -404,6 +437,10 @@ fun CameraScreen(viewModel: MainViewModel) {
                         guideAspect = settings.guideAspect,
                         flashActive = flashActive,
                         isRecording = isRecording,
+                        focusState = focusState,
+                        onTapFocus = { nx, ny, w, h, lock ->
+                            viewModel.tapToFocus(nx, ny, w, h, lock)
+                        },
                     )
                 }
 
@@ -461,12 +498,24 @@ fun CameraScreen(viewModel: MainViewModel) {
                         }
                     }
 
+                    if (focusState.locked) {
+                        AfLockBadge(
+                            focusDiopters = focusState.focusDiopters,
+                            onUnlock = { viewModel.unlockFocus() },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 48.dp),
+                        )
+                    }
+
                     TransientBanner(
                         message = uiMessage ?: engineState.message,
                         onDismiss = { viewModel.uiMessage.value = null },
+                        actionLabel = if (engineState.phase == EnginePhase.ERROR) "RETRY" else null,
+                        onAction = { viewModel.retryCameraStream() },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 48.dp),
+                            .padding(top = if (focusState.locked) 84.dp else 48.dp),
                     )
                 }
 
@@ -492,6 +541,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                             stocks = quickStripStocks,
                             activeStockKey = settings.filmStockKey,
                             isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
+                            previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
                             onSelectStock = { viewModel.selectFilmStock(it.key) },
                             onOpenAll = {
                                 filmStripExpanded = false
@@ -610,8 +660,45 @@ private fun ViewfinderPreviewLayer(
     guideAspect: Float,
     flashActive: Boolean,
     isRecording: Boolean,
+    focusState: FocusPointState,
+    onTapFocus: (Float, Float, Int, Int, Boolean) -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    val haptic = LocalHapticFeedback.current
+    var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { surfaceSize = it }
+            .pointerInput(surfaceSize) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        if (surfaceSize.width > 0 && surfaceSize.height > 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTapFocus(
+                                (pos.x / surfaceSize.width).coerceIn(0f, 1f),
+                                (pos.y / surfaceSize.height).coerceIn(0f, 1f),
+                                surfaceSize.width,
+                                surfaceSize.height,
+                                false,
+                            )
+                        }
+                    },
+                    onDoubleTap = { pos ->
+                        if (surfaceSize.width > 0 && surfaceSize.height > 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTapFocus(
+                                (pos.x / surfaceSize.width).coerceIn(0f, 1f),
+                                (pos.y / surfaceSize.height).coerceIn(0f, 1f),
+                                surfaceSize.width,
+                                surfaceSize.height,
+                                true,
+                            )
+                        }
+                    },
+                )
+            },
+    ) {
         AndroidView(
             factory = { ctx ->
                 SurfaceView(ctx).apply {
@@ -638,6 +725,11 @@ private fun ViewfinderPreviewLayer(
             modifier = Modifier.fillMaxSize(),
         )
 
+        TapFocusReticleOverlay(
+            focusState = focusState,
+            surfaceSize = surfaceSize,
+        )
+
         val flashAlpha by animateFloatAsState(
             targetValue = if (flashActive) 0.85f else 0f,
             animationSpec = tween(durationMillis = 120),
@@ -659,6 +751,147 @@ private fun ViewfinderPreviewLayer(
                     .border(2.dp, FilmVermilion.copy(alpha = 0.72f)),
             )
         }
+    }
+}
+
+@Composable
+private fun TapFocusReticleOverlay(
+    focusState: FocusPointState,
+    surfaceSize: IntSize,
+) {
+    val visible = focusState.status != AfPointStatus.CONTINUOUS &&
+        surfaceSize.width > 0 && surfaceSize.height > 0
+    if (!visible) return
+
+    val reticleSizeDp = 64.dp
+    val density = LocalDensity.current
+    val reticlePx = with(density) { reticleSizeDp.toPx() }
+    val halfPx = reticlePx * 0.5f
+    val rawCx = focusState.normX.coerceIn(0f, 1f) * surfaceSize.width
+    val rawCy = focusState.normY.coerceIn(0f, 1f) * surfaceSize.height
+    val cx = rawCx.coerceIn(halfPx, (surfaceSize.width - halfPx).coerceAtLeast(halfPx))
+    val cy = rawCy.coerceIn(halfPx, (surfaceSize.height - halfPx).coerceAtLeast(halfPx))
+
+    val pulseScale by animateFloatAsState(
+        targetValue = when (focusState.status) {
+            AfPointStatus.SEARCHING -> 1.18f
+            AfPointStatus.LOCKED -> 0.94f
+            else -> 1.0f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "focusReticleScale",
+    )
+
+    val strokeColor = when (focusState.status) {
+        AfPointStatus.LOCKED -> FilmAmber
+        AfPointStatus.FOCUSED -> LiveGreen
+        AfPointStatus.FAILED -> FilmVermilion
+        else -> TextPrimary
+    }
+
+    Column(
+        modifier = Modifier.offset {
+            IntOffset(
+                x = (cx - halfPx).toInt(),
+                y = (cy - halfPx).toInt(),
+            )
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(reticleSizeDp)
+                .scale(pulseScale),
+        ) {
+            val w = size.width
+            val h = size.height
+            val arm = w * 0.24f
+            val stroke = 2.dp.toPx()
+            val corners = listOf(
+                Triple(Offset(0f, 0f), Offset(arm, 0f), Offset(0f, arm)),
+                Triple(Offset(w, 0f), Offset(w - arm, 0f), Offset(w, arm)),
+                Triple(Offset(0f, h), Offset(arm, h), Offset(0f, h - arm)),
+                Triple(Offset(w, h), Offset(w - arm, h), Offset(w, h - arm)),
+            )
+            corners.forEach { (corner, hEnd, vEnd) ->
+                drawLine(strokeColor, corner, hEnd, strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(strokeColor, corner, vEnd, strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+            if (focusState.status == AfPointStatus.LOCKED) {
+                drawCircle(
+                    color = strokeColor.copy(alpha = 0.85f),
+                    radius = 2.5.dp.toPx(),
+                    center = Offset(w * 0.5f, h * 0.5f),
+                )
+            }
+        }
+        val tag = when (focusState.status) {
+            AfPointStatus.LOCKED -> "AF LOCK"
+            AfPointStatus.FOCUSED -> "AF"
+            AfPointStatus.SEARCHING -> "..."
+            AfPointStatus.FAILED -> "AF"
+            AfPointStatus.CONTINUOUS -> ""
+        }
+        if (tag.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xBB0D0E11))
+                    .border(0.75.dp, strokeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (focusState.status == AfPointStatus.LOCKED) {
+                    Icon(
+                        imageVector = MFilmIcons.Lock,
+                        contentDescription = null,
+                        tint = strokeColor,
+                        modifier = Modifier.size(10.dp),
+                    )
+                }
+                MonoText(tag, color = strokeColor, size = 9, weight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AfLockBadge(
+    focusDiopters: Float,
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = if (focusDiopters > 0.01f) {
+        val m = 1f / focusDiopters
+        "AF LOCK · ${"%.2f".format(Locale.US, m)}m"
+    } else if (focusDiopters == 0f) {
+        "AF LOCK · INF"
+    } else {
+        "AF LOCK"
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(SpecPillRadius))
+            .background(Color(0xDD14161A))
+            .border(1.dp, FilmAmber.copy(alpha = 0.85f), RoundedCornerShape(SpecPillRadius))
+            .clickable(onClick = onUnlock)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = MFilmIcons.Lock,
+            contentDescription = "Focus Locked — tap to unlock",
+            tint = FilmAmber,
+            modifier = Modifier.size(12.dp),
+        )
+        MonoText(label, color = FilmAmber, size = 10, weight = FontWeight.Bold)
+        MonoText("UNLOCK", color = TextDim, size = 9, weight = FontWeight.Medium)
     }
 }
 
@@ -955,6 +1188,7 @@ private fun QuickFilmStrip(
     stocks: List<FilmStock>,
     activeStockKey: String,
     isFilmPipeline: Boolean,
+    previewLoader: suspend (FilmStock) -> Bitmap?,
     onSelectStock: (FilmStock) -> Unit,
     onOpenAll: () -> Unit,
 ) {
@@ -970,10 +1204,13 @@ private fun QuickFilmStrip(
             val accent = parseHexColor(stock.badge.accentHex, FilmAmber)
             val fg = contrastForegroundFor(bg)
             val shape = RoundedCornerShape(SpecCellRadius)
+            val previewBmp by produceState<Bitmap?>(initialValue = null, key1 = stock.key) {
+                value = previewLoader(stock)
+            }
 
             Column(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
+                    .width(80.dp)
                     .clip(shape)
                     .background(if (selected) bg else CardSurface)
                     .border(
@@ -982,7 +1219,6 @@ private fun QuickFilmStrip(
                         shape = shape,
                     )
                     .clickable { onSelectStock(stock) },
-                verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Box(
                     modifier = Modifier
@@ -990,11 +1226,26 @@ private fun QuickFilmStrip(
                         .height(3.dp)
                         .background(if (selected) accent else HairlineRule),
                 )
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .background(bg.copy(alpha = 0.45f)),
+                ) {
+                    previewBmp?.let { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "${stock.name} preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
                     FilmTitleText(
                         text = stock.name.uppercase(),
                         color = if (selected) fg else TextPrimary,
-                        size = 11,
+                        size = 10,
                         weight = FontWeight.Bold,
                     )
                     MonoText(
@@ -1010,7 +1261,7 @@ private fun QuickFilmStrip(
             val shape = RoundedCornerShape(SpecCellRadius)
             Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+                    .defaultMinSize(minWidth = 58.dp, minHeight = 78.dp)
                     .clip(shape)
                     .background(ElevatedSurface)
                     .border(1.dp, FilmAmber.copy(alpha = 0.65f), shape)
@@ -1460,6 +1711,8 @@ private fun TransientBanner(
     message: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
@@ -1478,7 +1731,32 @@ private fun TransientBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LabelText(text = message ?: "", color = TextPrimary, size = 12, maxLines = 2)
+            LabelText(
+                text = message ?: "",
+                color = TextPrimary,
+                size = 12,
+                maxLines = 2,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(FilmAmber)
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = MFilmIcons.Refresh,
+                        contentDescription = actionLabel,
+                        tint = Color.Black,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    MonoText(actionLabel, color = Color.Black, size = 10, weight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.cinemacamera.app.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,12 +35,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -123,6 +128,7 @@ fun FilmBadgeCard(
     favorite: Boolean,
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
+    previewLoader: (suspend (FilmStock) -> Bitmap?)? = null,
     modifier: Modifier = Modifier,
 ) {
     val bg = parseHexColor(stock.badge.bgHex, CardSurface)
@@ -132,6 +138,9 @@ fun FilmBadgeCard(
     val fg = contrastForegroundFor(bg)
     val numFg = contrastForegroundFor(numBg)
     val shape = RoundedCornerShape(SpecPillRadius)
+    val previewBmp by produceState<Bitmap?>(initialValue = null, key1 = stock.key) {
+        value = previewLoader?.invoke(stock)
+    }
 
     Column(
         modifier = modifier
@@ -188,6 +197,37 @@ fun FilmBadgeCard(
         }
 
         Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(band))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .background(bg.copy(alpha = 0.4f)),
+        ) {
+            previewBmp?.let { bmp ->
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "${stock.name} output preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xB30D0E11))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                MonoText(
+                    text = if (stock.mono) "MONO" else stock.group.uppercase(),
+                    color = TextPrimary,
+                    size = 8,
+                    weight = FontWeight.Bold,
+                )
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -405,6 +445,7 @@ fun FilmShelfSheet(
                         favorite = stock.key in favorites,
                         onSelect = { viewModel.selectFilmStock(stock.key) },
                         onToggleFavorite = { viewModel.toggleFavoriteFilm(stock.key) },
+                        previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
                     )
                 }
             }
