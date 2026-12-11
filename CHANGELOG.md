@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.4 — Titanium Shutter Identity, Barlow Condensed UI & Expanding Iris Splash
+
+- **Titanium 7-Blade Shutter Brand Identity**: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and `HALIDE` tracked calibration lockup.
+- **Mechanical Expanding Iris Launch Splash (`ShutterSplashOverlay`)**: Added a native dark splash transition that settles briefly on the `HALIDE` lockup, then expands and twists its 7 articulated titanium blades smoothly outward to reveal the live illuminated Camera2 viewfinder (`MainViewModel.splashCompleted`, `ANIMATOR_DURATION_SCALE` compliant).
+- **Barlow Condensed Uppercase Instrument Typography**: Unified rangefinder labels, canister stamps, optical telemetry (`tnum` `1/100S F/1.8 ISO 200 EV +2.0`), focal ladder (`15 [23] 46 100`), dials, and sheet controls on `Barlow Condensed` uppercase while keeping markdown body text readable.
+
 ## v0.1.3 — Brass & Anodized Obsidian Rangefinder Overhaul
 
 - **Machined Brass & Anodized Rangefinder UI**: Replaced flat chrome with sculpted two-tier anodized hardware decks (`#1C1D20` -> `#151619` -> `#0F1012`), engraved `2dp` plate seams, recessed smoked gauge wells, radial 32-notch knurled shutter button, 35mm `FILM` canister with sprocketed leader, and beveled `DARKROOM` slide frame.

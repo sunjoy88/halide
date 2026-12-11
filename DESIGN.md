@@ -29,34 +29,42 @@ colors:
   badge-ink-dark: "#0B0C0E"
 typography:
   headline:
-    fontFamily: "Barlow, sans-serif"
+    fontFamily: "Barlow Condensed, sans-serif"
     fontSize: "16px"
     fontWeight: 600
-    letterSpacing: "0.35px"
+    letterSpacing: "0.7px"
+    textTransform: "uppercase"
   film-title:
-    fontFamily: "Barlow Condensed, Barlow, sans-serif"
+    fontFamily: "Barlow Condensed, sans-serif"
     fontSize: "15px"
     fontWeight: 600
-    letterSpacing: "0.7px"
+    letterSpacing: "0.9px"
+    textTransform: "uppercase"
   body:
-    fontFamily: "Barlow, sans-serif"
+    fontFamily: "Barlow Condensed, sans-serif"
     fontSize: "13px"
     fontWeight: 500
-    letterSpacing: "0.35px"
+    letterSpacing: "0.6px"
+    textTransform: "uppercase"
   label:
-    fontFamily: "Barlow, sans-serif"
+    fontFamily: "Barlow Condensed, sans-serif"
     fontSize: "12px"
     fontWeight: 500
-    letterSpacing: "0.35px"
+    letterSpacing: "0.7px"
+    textTransform: "uppercase"
   mono-value:
-    fontFamily: "JetBrains Mono, monospace"
-    fontSize: "12px"
-    fontWeight: 700
+    fontFamily: "Barlow Condensed, sans-serif"
+    fontSize: "13px"
+    fontWeight: 600
+    letterSpacing: "0.7px"
+    textTransform: "uppercase"
     fontFeature: "tnum"
   mono-micro:
-    fontFamily: "JetBrains Mono, monospace"
-    fontSize: "10px"
-    fontWeight: 700
+    fontFamily: "Barlow Condensed, sans-serif"
+    fontSize: "11px"
+    fontWeight: 600
+    letterSpacing: "0.8px"
+    textTransform: "uppercase"
     fontFeature: "tnum"
 rounded:
   spec-cell: "3px"
@@ -138,8 +146,8 @@ Every control on the camera chassis corresponds directly to real Camera2 hardwar
 
 ## Typography & Layout
 
-- **Display / Labels:** `Barlow` & `Barlow Condensed` (35mm film cartridge stamps).
-- **Tabular Telemetry (`tnum`):** `JetBrains Mono` across shutter speed (`1/250s`), aperture (`f/1.8`), ISO (`ISO 200`), EV bias (`EV +0.0`), focal stops, SMPTE timecode, and Darkroom counters.
+- **Brand Mark & Launch Sequence:** Machined 7-blade brushed titanium shutter logo paired with an expanding mechanical iris launch splash (`ShutterSplashOverlay`) that reveals the live illuminated viewfinder.
+- **Condensed Uppercase Instrument Type (`tnum`):** `Barlow Condensed` uppercase across display headers, labels, 35mm film cartridge stamps, shutter speed (`1/250S`), aperture (`F/1.8`), ISO (`ISO 200`), EV bias (`EV +0.0`), focal stops, SMPTE timecode, and Darkroom counters (`fontFeatureSettings = "tnum"`).
 - **Adaptive Orientation:** Portrait (`maxHeight >= maxWidth`) stacks `RangefinderTopDeck` -> weighted optical viewfinder -> `ViewfinderTelemetryBezel` -> two-tier `PortraitRangefinderChassis` (with dynamically clamped widths so controls never touch the `80dp` centered shutter down to `360dp` width). Landscape (`maxWidth > maxHeight`) pairs `LandscapeTopDeck` + viewfinder + telemetry bezel on the left beside a vertical `MachinedSeamDivider` and `128dp` `LandscapeRangefinderGrip` on the right (`WindowInsets.safeDrawing` compliant throughout).
 
 ## Verified Architecture Invariants

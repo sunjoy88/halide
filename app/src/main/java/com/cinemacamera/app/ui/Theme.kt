@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemacamera.R
 
+import java.util.Locale
+
 // =====================================================================
 // Design System — "Machined Brass & Anodized Obsidian Rangefinder" (Halide)
 //
@@ -116,11 +118,13 @@ val Barlow = FontFamily(
 )
 
 val BarlowCondensed = FontFamily(
+    Font(R.font.barlow_condensed_medium, weight = FontWeight.Normal),
     Font(R.font.barlow_condensed_medium, weight = FontWeight.Medium),
     Font(R.font.barlow_condensed_semibold, weight = FontWeight.SemiBold),
+    Font(R.font.barlow_condensed_semibold, weight = FontWeight.Bold),
 )
 
-val Manrope = Barlow
+val Manrope = BarlowCondensed
 
 val JetBrainsMono = FontFamily(
     Font(
@@ -142,7 +146,7 @@ val JetBrainsMono = FontFamily(
 
 // --- Text Primitives ---------------------------------------------------
 
-/** Clean sans display & micro-label text using Barlow. */
+/** Tracked uppercase Barlow Condensed typography for UI controls and labels. */
 @Composable
 fun LabelText(
     text: String,
@@ -151,21 +155,22 @@ fun LabelText(
     size: Int = 12,
     weight: FontWeight = FontWeight.Medium,
     maxLines: Int = 2,
+    uppercase: Boolean = true,
 ) {
     Text(
-        text = text,
+        text = if (uppercase) text.uppercase(Locale.US) else text,
         color = color,
         fontSize = size.sp,
-        fontFamily = Barlow,
+        fontFamily = BarlowCondensed,
         fontWeight = weight,
-        letterSpacing = 0.35.sp,
+        letterSpacing = 0.85.sp,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
 }
 
-/** Condensed typographic badge text styled after vintage 35mm film cassettes. */
+/** Condensed uppercase typographic badge text styled after vintage 35mm film cassettes. */
 @Composable
 fun FilmTitleText(
     text: String,
@@ -176,19 +181,19 @@ fun FilmTitleText(
     maxLines: Int = 1,
 ) {
     Text(
-        text = text,
+        text = text.uppercase(Locale.US),
         color = color,
         fontSize = size.sp,
         fontFamily = BarlowCondensed,
         fontWeight = weight,
-        letterSpacing = 0.7.sp,
+        letterSpacing = 1.0.sp,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
 }
 
-/** Tabular JetBrains Mono text — STRICTLY numeric telemetry & spec values. */
+/** Tabular uppercase Barlow Condensed text for hardware telemetry, badges & specs. */
 @Composable
 fun MonoText(
     text: String,
@@ -197,13 +202,15 @@ fun MonoText(
     size: Int = 12,
     weight: FontWeight = FontWeight.Normal,
     maxLines: Int = 1,
+    uppercase: Boolean = true,
 ) {
     Text(
-        text = text,
+        text = if (uppercase) text.uppercase(Locale.US) else text,
         color = color,
         fontSize = size.sp,
-        fontFamily = JetBrainsMono,
+        fontFamily = BarlowCondensed,
         fontWeight = weight,
+        letterSpacing = 0.85.sp,
         style = TextStyle(fontFeatureSettings = "tnum"),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,

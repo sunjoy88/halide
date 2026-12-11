@@ -144,6 +144,7 @@ fun CameraScreen(viewModel: MainViewModel) {
     val liveExposure by viewModel.liveExposure.collectAsState()
     val feedbackDraft by viewModel.feedbackDraft.collectAsState()
     val pendingCrash by viewModel.pendingCrash.collectAsState()
+    val splashCompleted by viewModel.splashCompleted.collectAsState()
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var liveClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -510,6 +511,11 @@ fun CameraScreen(viewModel: MainViewModel) {
                 )
             }
         }
+
+        ShutterSplashOverlay(
+            visible = !splashCompleted,
+            onFinished = { viewModel.markSplashCompleted() },
+        )
     }
 }
 

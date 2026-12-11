@@ -490,8 +490,10 @@ fun GlassField(
                 textStyle = TextStyle(
                     color = TextPrimary,
                     fontSize = 13.sp,
-                    fontFamily = if (numeric) JetBrainsMono else Barlow,
+                    fontFamily = BarlowCondensed,
+                    letterSpacing = 0.7.sp,
                     fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -274,7 +274,7 @@ fun StudioSettingsSheet(
                     )
                 }
                 SectionLabel("Third-Party Emulations & Open Licenses")
-                LabelText(creditsText, color = TextDim, size = 12, maxLines = 400)
+                LabelText(creditsText, color = TextDim, size = 12, maxLines = 400, uppercase = false)
             }
         }
     }

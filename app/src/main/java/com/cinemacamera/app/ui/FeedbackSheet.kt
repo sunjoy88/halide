@@ -217,6 +217,8 @@ fun FeedbackSheet(
                             text = draft.diagnosticsMarkdown,
                             color = TextDim,
                             size = 10,
+                            uppercase = false,
+                            maxLines = 80,
                         )
                     }
                 }

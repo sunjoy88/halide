@@ -147,6 +147,11 @@ class MainViewModel @Inject constructor(
     val isCapturingPhoto = MutableStateFlow(false)
     val lastPhotoFlashMs = MutableStateFlow(0L)
     val filmStocks: List<FilmStock> get() = filmRepo.stocks
+    val splashCompleted = MutableStateFlow(false)
+
+    fun markSplashCompleted() {
+        splashCompleted.value = true
+    }
 
     val isRecording: StateFlow<Boolean> = engine.state
         .map { it.phase == EnginePhase.RECORDING }

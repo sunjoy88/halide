@@ -18,7 +18,7 @@
 <meta name="page-type" content="software">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/system.css">
 <link rel="stylesheet" href="assets/ui/cards.css">
 <link rel="stylesheet" href="assets/motion/motion.css">
@@ -34,12 +34,23 @@
   --p-accent: #9fc7b8; --p-accent-ink: #161c1a; --p-action: #9fc7b8; --p-action-ink: #161c1a;
   --p-inv-bg: #e3e2da; --p-inv-surface: #d3d2cb; --p-inv-ink: #161c1a; --p-inv-muted: #555a55;
   --p-inv-accent: #161c1a; --p-inv-accent-ink: #e3e2da; --p-inv-action: #161c1a; --p-inv-action-ink: #e3e2da;
-  --font-display: "Onest", system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Onest", system-ui, sans-serif;
   --font-text: "Onest", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --display-weight: 400;
-  --display-tracking: -0.035em;
-  --display-tracking-xl: -0.04em;
+  --display-weight: 600;
+  --display-tracking: 0.04em;
+  --display-tracking-xl: 0.05em;
+}
+.nav__logo, .close__word, h1, h2 {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size-adjust: cap-height from-font;
+  text-wrap: balance;
+}
+.nav__logo {
+  font-weight: 600;
+  letter-spacing: 0.14em;
 }
 .halide-brand-mark {
   width: 24px; height: 24px; border-radius: 6px; flex: none; display: block; object-fit: cover;
@@ -331,7 +342,7 @@ html[data-buttons] .btn--secondary:hover {
     <div class="wrap">
       <div class="hero-text grid hero__grid">
         <div class="hero__text span-6">
-          <p class="hero-notice">v0.1.3 · Brass Rangefinder UI · Android 13+ RAW16</p>
+          <p class="hero-notice">v0.1.4 · Titanium Shutter Splash · Barlow Condensed Rangefinder UI</p>
           <h1 id="hero-h">RAW cinema camera for Android</h1>
           <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage inside a tactile brass rangefinder deck with 68 live film previews, tap AF lock, and EV drag.</p>
           <div class="btn-row">
@@ -511,8 +522,8 @@ html[data-buttons] .btn--secondary:hover {
             <p class="t-lead">Install the prebuilt Android 13+ APK from Releases or build directly from Gradle.</p>
           </div>
           <ul class="rows halide-rows-compact">
-            <li><span class="rows__name">Latest release APK<small>v0.1.3 arm64-v8a build &amp; release notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
-            <li><span class="rows__name">Changelog<small>Full v0.1.3 · v0.1.2 · v0.1.1 release history</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">CHANGELOG.md</a></li>
+            <li><span class="rows__name">Latest release APK<small>v0.1.4 arm64-v8a build &amp; release notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
+            <li><span class="rows__name">Changelog<small>Full v0.1.4 · v0.1.3 · v0.1.2 · v0.1.1 release history</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">CHANGELOG.md</a></li>
             <li><span class="rows__name">M-film Magic Lantern<small>Inspired by HNGSeries/mfilm-canon-film-simulation</small></span><a class="link" href="https://github.com/HNGSeries/mfilm-canon-film-simulation">Origin project</a></li>
             <li><span class="rows__name">LUT modding &amp; guides<small>Author 33-cube .cube film stocks</small></span><a class="link" href="https://github.com/sunjoy88/halide/tree/main/docs">Read docs</a></li>
             <li><span class="rows__name">Post workflow<small>DNG negatives &amp; Gyroflow sync</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Read guide</a></li>
@@ -536,8 +547,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
         <h3 id="release-notes-h">Release notes</h3>
         <ul class="rows">
           <li>
-            <span class="rows__name">v0.1.3 — Brass &amp; Anodized Obsidian Rangefinder UI<small>Current release</small></span>
+            <span class="rows__name">v0.1.4 — Titanium Shutter Identity, Barlow Condensed UI &amp; Iris Splash<small>Current release</small></span>
             <span class="rows__value">Latest</span>
+            <p>Introduces the machined titanium 7-blade shutter launcher icon and HALIDE lockup, unified Barlow Condensed uppercase rangefinder typography (with tabular metrics), and an expanding mechanical iris splash opening directly into the live viewfinder.</p>
+          </li>
+          <li>
+            <span class="rows__name">v0.1.3 — Brass &amp; Anodized Obsidian Rangefinder UI<small>Rangefinder overhaul</small></span>
+            <span class="rows__value">Release</span>
             <p>Redesigned portrait two-tier chassis and landscape right grip with an interactive top Auto/ISO ruler, live Camera2 shutter/f-stop/ISO telemetry bezel, 35mm FILM canister with Quick Strip LUT previews, 32-notch knurled shutter button, real-device focal track window (15–100mm), split-circle AF Lock + vertical Sun EV drag, STILL-clean viewfinder with optional WFM, and smoked outside-tap auto-dismiss sheets.</p>
           </li>
           <li>
@@ -564,7 +580,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
             <p class="t-lead">Device compatibility, storage folders, custom LUTs, and Gyroflow logs.</p>
           </div>
           <figure class="halide-side-visual" style="aspect-ratio: 960 / 736;">
-            <img src="assets/screens/halide-icon-macro.jpg" srcset="assets/screens/halide-icon-macro-480.jpg 480w, assets/screens/halide-icon-macro.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide rangefinder emblem sculpted in dark textured leather and brushed titanium" width="960" height="736" loading="lazy">
+            <img src="assets/screens/halide-icon-macro.jpg" srcset="assets/screens/halide-icon-macro-480.jpg 480w, assets/screens/halide-icon-macro.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide brushed titanium 7-blade shutter iris and tracked Barlow Condensed HALIDE lockup" width="960" height="736" loading="lazy">
           </figure>
         </div>
         <div class="span-6 start-7">
@@ -597,7 +613,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
     <div class="closing__cta close--word">
       <div class="section-head--split">
         <div>
-          <h2 id="close-h">Download Halide v0.1.3</h2>
+          <h2 id="close-h">Download Halide v0.1.4</h2>
           <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 film simulation, and prebuilt APKs.</p>
         </div>
         <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
