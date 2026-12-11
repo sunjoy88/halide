@@ -6,7 +6,7 @@
 
 An open-source Android RAW camera and 35mm cinema studio built with Jetpack Compose, Camera2 `RAW16`, NDK C++17 OpenGL ES 3.0 shaders, and hardware `HEVC` video encoding.
 
-**Project site (GitHub Pages):** [sunjoy88.github.io/halide](https://sunjoy88.github.io/halide/) · [`docs/index.html`](docs/index.html) (auto-deployed via [`.github/workflows/pages.yml`](.github/workflows/pages.yml)).
+**Project site (GitHub Pages):** [sunjoy88.github.io/halide](https://sunjoy88.github.io/halide/) · **Latest APK:** [`Halide-latest.apk`](https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk) ([Releases](https://github.com/sunjoy88/halide/releases/latest)) · [`docs/index.html`](docs/index.html) (auto-deployed via [`.github/workflows/pages.yml`](.github/workflows/pages.yml)).
 
 ## Features
 

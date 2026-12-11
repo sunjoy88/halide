@@ -292,7 +292,7 @@ html[data-buttons] .btn--secondary:hover {
             <div class="menu-col span-3">
               <p class="t-label">Docs &amp; Build</p>
               <a href="#specs">Six Halide Android modules<span>Compose UI, Camera2, and NDK C++</span></a>
-              <a href="#source">Halide camera source builds<span>Gradle test and debug APK workflow</span></a>
+              <a href="#source">Halide releases and builds<span>Prebuilt APK and Gradle test builds</span></a>
               <a href="#faq">Questions about Halide<span>Android 13+ Camera2 RAW devices</span></a>
             </div>
             <a class="menu-card span-3 start-10" href="#modes">
@@ -308,7 +308,7 @@ html[data-buttons] .btn--secondary:hover {
       <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
     </nav>
     <div class="nav__actions">
-      <a class="btn btn--primary" href="#source">Explore source</a>
+      <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
     </div>
     <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -321,12 +321,12 @@ html[data-buttons] .btn--secondary:hover {
     <div class="wrap">
       <div class="hero-text grid hero__grid">
         <div class="hero__text span-6">
-          <p class="hero-notice">Android 13+ Camera2 RAW16 and GLES3</p>
+          <p class="hero-notice">v0.1.0 · Android 13+ Camera2 RAW16 and GLES3</p>
           <h1 id="hero-h">RAW cinema camera for Android</h1>
           <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage graded live with 68 analog film stocks.</p>
           <div class="btn-row">
-            <a class="btn btn--primary" href="#source">Explore source<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-            <a class="btn btn--secondary" href="#modes">See workflows</a>
+            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+            <a class="btn btn--secondary" href="#source">View source</a>
           </div>
           <dl class="hero-facts">
             <div><dt>Film stocks</dt><dd data-m-count>68</dd></div>
@@ -497,14 +497,14 @@ html[data-buttons] .btn--secondary:hover {
       <div class="grid grid--split-top">
         <div class="span-6">
           <div class="section-head">
-            <h2 id="source-h">Halide camera source builds</h2>
-            <p class="t-lead">Compile debug APKs, run JVM unit tests, or extend Halide film LUTs from Gradle.</p>
+            <h2 id="source-h">Halide releases and builds</h2>
+            <p class="t-lead">Install the prebuilt Android 13+ APK from Releases or build directly from Gradle.</p>
           </div>
           <ul class="rows halide-rows-compact">
+            <li><span class="rows__name">Latest release APK<small>v0.1.0 arm64-v8a build &amp; notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
             <li><span class="rows__name">System architecture<small>Module tree &amp; GL pipeline</small></span><a class="link" href="ARCHITECTURE.md">Read guide</a></li>
             <li><span class="rows__name">LUT modding<small>Author 33-cube .cube stocks</small></span><a class="link" href="MODDING.md">Read guide</a></li>
-            <li><span class="rows__name">Motion &amp; gimbal<small>Gyroflow .gcsv &amp; HID keys</small></span><a class="link" href="MOTION_CONTROL.md">Read guide</a></li>
-            <li><span class="rows__name">Post workflow<small>DNG negatives &amp; log</small></span><a class="link" href="POST_PRODUCTION.md">Read guide</a></li>
+            <li><span class="rows__name">Post workflow<small>DNG negatives &amp; Gyroflow</small></span><a class="link" href="POST_PRODUCTION.md">Read guide</a></li>
           </ul>
         </div>
         <div class="span-6 start-7 halide-code-stack">
@@ -516,8 +516,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
             </div>
           </div>
           <div class="btn-row">
-            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide">Open on GitHub</a>
-            <a class="btn btn--secondary" href="ARCHITECTURE.md">Read docs</a>
+            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
+            <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">View on GitHub</a>
           </div>
         </div>
       </div>
@@ -566,10 +566,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
     <div class="closing__cta close--word">
       <div class="section-head--split">
         <div>
-          <h2 id="close-h">Explore Halide source</h2>
-          <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 shaders, and GitHub Pages.</p>
+          <h2 id="close-h">Download Halide v0.1.0</h2>
+          <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 shaders, and prebuilt APKs.</p>
         </div>
-        <a class="btn btn--primary" href="#source">Explore source<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+        <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
       </div>
       <p class="close__word" aria-hidden="true">Halide</p>
     </div>
@@ -603,8 +603,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
         <div class="span-2 footer__col">
           <h3>Guides</h3>
           <ul>
+            <li><a href="https://github.com/sunjoy88/halide/releases/latest">Latest release</a></li>
             <li><a href="https://github.com/sunjoy88/halide">GitHub repo</a></li>
-            <li><a href="ARCHITECTURE.md">Architecture</a></li>
           </ul>
         </div>
       </div>
