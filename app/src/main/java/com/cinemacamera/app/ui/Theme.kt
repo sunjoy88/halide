@@ -45,9 +45,9 @@ import com.cinemacamera.R
 
 val Viewfinder = Color(0xFF060606)
 val DarkroomSurface = Color(0xFF0D0E10)
-val CardSurface = Color(0xFF15171A)
-val ElevatedSurface = Color(0xFF1C1F24)
-val HairlineRule = Color(0xFF242830)
+val CardSurface = Color(0xBD15171A)
+val ElevatedSurface = Color(0xCF1C1F24)
+val HairlineRule = Color(0xFF2E333D)
 val HairlineSubtle = Color(0x1AFFFFFF)
 
 // --- Accent & Semantic Tokens -----------------------------------------
@@ -67,14 +67,14 @@ val TextFaint = Color(0xFF88909D)
 
 // --- Smoked Instrument Glass ------------------------------------------
 
-val GlassFill = Color(0xFF0D0E10).copy(alpha = 0.84f)
+val GlassFill = Color(0xFF0D0E10).copy(alpha = 0.62f)
 val GlassBorder = HairlineRule
-val ScrimHud = Color(0xA60D0E10)
-val ScrimDock = Color(0xC20D0E10)
-val ScrimRail = Color(0xD20D0E10)
-val HairlineScrim = Color(0xFF3A404D)
-val DeckFill = Color(0xFF0D0E10).copy(alpha = 0.97f)
-val DeckBorder = HairlineRule
+val ScrimHud = Color(0x940D0E10)
+val ScrimDock = Color(0xA60D0E10)
+val ScrimRail = Color(0xAD0D0E10)
+val HairlineScrim = Color(0xFF424957)
+val DeckFill = Color(0xFF0D0E10).copy(alpha = 0.56f)
+val DeckBorder = HairlineScrim
 
 // --- Selection Emphasis ------------------------------------------------
 

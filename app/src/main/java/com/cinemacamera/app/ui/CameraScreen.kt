@@ -22,8 +22,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -262,6 +264,20 @@ fun CameraScreen(viewModel: MainViewModel) {
                         )
                     }
 
+                    if (activeSheet == ActiveSheet.NONE && feedbackDraft == null && (filmStripExpanded || zoomExpanded)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) {
+                                    filmStripExpanded = false
+                                    zoomExpanded = false
+                                },
+                        )
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -435,9 +451,17 @@ fun CameraScreen(viewModel: MainViewModel) {
                         filmStripExpanded = false
                         if (isCine) viewModel.toggleRecording() else viewModel.captureStillPhoto()
                     },
-                    onOpenQuickControls = { activeSheet = ActiveSheet.QUICK_CONTROLS },
+                    onOpenQuickControls = {
+                        filmStripExpanded = false
+                        zoomExpanded = false
+                        activeSheet = if (activeSheet == ActiveSheet.QUICK_CONTROLS) ActiveSheet.NONE else ActiveSheet.QUICK_CONTROLS
+                    },
                     onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
-                    onOpenStudio = { activeSheet = ActiveSheet.STUDIO_SETTINGS },
+                    onOpenStudio = {
+                        filmStripExpanded = false
+                        zoomExpanded = false
+                        activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
+                    },
                 )
             }
         } else {
@@ -454,6 +478,20 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onTapFocus = { nx, ny, w, h, lock ->
                             viewModel.tapToFocus(nx, ny, w, h, lock)
                         },
+                    )
+                }
+
+                if (activeSheet == ActiveSheet.NONE && feedbackDraft == null && (filmStripExpanded || zoomExpanded)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                            ) {
+                                filmStripExpanded = false
+                                zoomExpanded = false
+                            },
                     )
                 }
 
@@ -654,8 +692,16 @@ fun CameraScreen(viewModel: MainViewModel) {
                             if (isCine) viewModel.toggleRecording() else viewModel.captureStillPhoto()
                         },
                         onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
-                        onOpenQuickControls = { activeSheet = ActiveSheet.QUICK_CONTROLS },
-                        onOpenStudio = { activeSheet = ActiveSheet.STUDIO_SETTINGS },
+                        onOpenQuickControls = {
+                            filmStripExpanded = false
+                            zoomExpanded = false
+                            activeSheet = if (activeSheet == ActiveSheet.QUICK_CONTROLS) ActiveSheet.NONE else ActiveSheet.QUICK_CONTROLS
+                        },
+                        onOpenStudio = {
+                            filmStripExpanded = false
+                            zoomExpanded = false
+                            activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
+                        },
                     )
                 }
             }
@@ -669,17 +715,14 @@ fun CameraScreen(viewModel: MainViewModel) {
         )
 
         feedbackDraft?.let { draft ->
-            Box(modifier = Modifier.fillMaxSize()) {
+            DismissibleTranslucentOverlay(onDismiss = { viewModel.dismissFeedbackSheet() }) {
                 FeedbackSheet(
                     draft = draft,
                     viewModel = viewModel,
                     isLandscape = isLandscape,
                     onDismiss = { viewModel.dismissFeedbackSheet() },
-                    modifier = if (isLandscape) {
-                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.56f)
-                    } else {
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.76f)
-                    },
+                    modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.76f, landscapeWidthFraction = 0.56f)
+                        .consumeSheetTaps(),
                 )
             }
         }
@@ -1810,7 +1853,7 @@ private fun ShutterRecordButton(
             .size(buttonSize)
             .scale(scale)
             .clip(CircleShape)
-            .background(CardSurface)
+            .background(DarkroomSurface)
             .border(2.5.dp, outerBorder, CircleShape)
             .clickable(role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1995,6 +2038,47 @@ private fun TransientBanner(
 }
 
 @Composable
+private fun DismissibleTranslucentOverlay(
+    onDismiss: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.14f))
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onDismiss,
+            ),
+        content = content,
+    )
+}
+
+private fun BoxScope.sheetPlacementModifier(
+    isLandscape: Boolean,
+    portraitHeightFraction: Float,
+    landscapeWidthFraction: Float,
+): Modifier = if (isLandscape) {
+    Modifier
+        .align(Alignment.CenterEnd)
+        .fillMaxHeight()
+        .fillMaxWidth(landscapeWidthFraction)
+} else {
+    Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .fillMaxHeight(portraitHeightFraction)
+}
+
+@Composable
+private fun Modifier.consumeSheetTaps(): Modifier = clickable(
+    indication = null,
+    interactionSource = remember { MutableInteractionSource() },
+    onClick = {},
+)
+
+@Composable
 private fun SheetHostOverlay(
     activeSheet: ActiveSheet,
     isLandscape: Boolean,
@@ -2003,40 +2087,31 @@ private fun SheetHostOverlay(
 ) {
     when (activeSheet) {
         ActiveSheet.NONE -> Unit
-        ActiveSheet.FILM_SHELF -> Box(modifier = Modifier.fillMaxSize()) {
+        ActiveSheet.FILM_SHELF -> DismissibleTranslucentOverlay(onDismiss = onDismiss) {
             FilmShelfSheet(
                 viewModel = viewModel,
                 isLandscape = isLandscape,
                 onDismiss = onDismiss,
-                modifier = if (isLandscape) {
-                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.54f)
-                } else {
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.56f)
-                },
+                modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.56f, landscapeWidthFraction = 0.54f)
+                    .consumeSheetTaps(),
             )
         }
-        ActiveSheet.QUICK_CONTROLS -> Box(modifier = Modifier.fillMaxSize()) {
+        ActiveSheet.QUICK_CONTROLS -> DismissibleTranslucentOverlay(onDismiss = onDismiss) {
             QuickControlsSheet(
                 viewModel = viewModel,
                 isLandscape = isLandscape,
                 onDismiss = onDismiss,
-                modifier = if (isLandscape) {
-                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.48f)
-                } else {
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.56f)
-                },
+                modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.56f, landscapeWidthFraction = 0.48f)
+                    .consumeSheetTaps(),
             )
         }
-        ActiveSheet.STUDIO_SETTINGS -> Box(modifier = Modifier.fillMaxSize()) {
+        ActiveSheet.STUDIO_SETTINGS -> DismissibleTranslucentOverlay(onDismiss = onDismiss) {
             StudioSettingsSheet(
                 viewModel = viewModel,
                 isLandscape = isLandscape,
                 onDismiss = onDismiss,
-                modifier = if (isLandscape) {
-                    Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.56f)
-                } else {
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.72f)
-                },
+                modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.72f, landscapeWidthFraction = 0.56f)
+                    .consumeSheetTaps(),
             )
         }
         ActiveSheet.GALLERY -> GalleryScreen(
