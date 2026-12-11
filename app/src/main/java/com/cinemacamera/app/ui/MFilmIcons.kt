@@ -518,4 +518,21 @@ object MFilmIcons {
             }
         }
     }
+
+    /** Lucide `<Sun />` */
+    val Sun: ImageVector by lazy {
+        strokeIcon("Sun") {
+            strokePath {
+                circle(12f, 12f, 4f)
+                moveTo(12f, 2f); lineTo(12f, 4f)
+                moveTo(12f, 20f); lineTo(12f, 22f)
+                moveTo(4.93f, 4.93f); lineTo(6.34f, 6.34f)
+                moveTo(17.66f, 17.66f); lineTo(19.07f, 19.07f)
+                moveTo(2f, 12f); lineTo(4f, 12f)
+                moveTo(20f, 12f); lineTo(22f, 12f)
+                moveTo(6.34f, 17.66f); lineTo(4.93f, 19.07f)
+                moveTo(19.07f, 4.93f); lineTo(17.66f, 6.34f)
+            }
+        }
+    }
 }

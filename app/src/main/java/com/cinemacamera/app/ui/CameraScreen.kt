@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,10 +53,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +91,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.cinemacamera.app.DeviceHealth
 import com.cinemacamera.app.MainViewModel
 import com.cinemacamera.app.diagnostics.IssueKind
+import com.cinemacamera.camera.ExposureCompensationMapper
 import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.AspectGuide
 import com.cinemacamera.domain.CaptureMode
@@ -251,6 +255,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                             flashActive = flashActive,
                             isRecording = isRecording,
                             focusState = focusState,
+                            evBias = settings.filmPushEv,
                             onTapFocus = { nx, ny, w, h, lock ->
                                 viewModel.tapToFocus(nx, ny, w, h, lock)
                             },
@@ -445,6 +450,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         flashActive = flashActive,
                         isRecording = isRecording,
                         focusState = focusState,
+                        evBias = settings.filmPushEv,
                         onTapFocus = { nx, ny, w, h, lock ->
                             viewModel.tapToFocus(nx, ny, w, h, lock)
                         },
@@ -687,10 +693,24 @@ private fun ViewfinderPreviewLayer(
     flashActive: Boolean,
     isRecording: Boolean,
     focusState: FocusPointState,
+    evBias: Float,
     onTapFocus: (Float, Float, Int, Int, Boolean) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
+    var evDragging by remember { mutableStateOf(false) }
+    var evDragOverlayVisible by remember { mutableStateOf(false) }
+    var dragEvAccumulator by remember { mutableFloatStateOf(evBias) }
+    val currentEvUpdated by rememberUpdatedState(evBias)
+    val evDragSpanPx = with(density) { 210.dp.toPx() }
+
+    LaunchedEffect(evDragging, evDragOverlayVisible, focusState.status) {
+        if (!evDragging && evDragOverlayVisible && focusState.status == AfPointStatus.CONTINUOUS) {
+            delay(2400L)
+            evDragOverlayVisible = false
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -701,6 +721,7 @@ private fun ViewfinderPreviewLayer(
                     onTap = { pos ->
                         if (surfaceSize.width > 0 && surfaceSize.height > 0) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            evDragOverlayVisible = true
                             onTapFocus(
                                 (pos.x / surfaceSize.width).coerceIn(0f, 1f),
                                 (pos.y / surfaceSize.height).coerceIn(0f, 1f),
@@ -713,6 +734,7 @@ private fun ViewfinderPreviewLayer(
                     onDoubleTap = { pos ->
                         if (surfaceSize.width > 0 && surfaceSize.height > 0) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            evDragOverlayVisible = true
                             onTapFocus(
                                 (pos.x / surfaceSize.width).coerceIn(0f, 1f),
                                 (pos.y / surfaceSize.height).coerceIn(0f, 1f),
@@ -721,6 +743,39 @@ private fun ViewfinderPreviewLayer(
                                 true,
                             )
                         }
+                    },
+                )
+            }
+            .pointerInput(surfaceSize, evDragSpanPx) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        evDragging = true
+                        evDragOverlayVisible = true
+                        dragEvAccumulator = currentEvUpdated
+                        viewModel.holdFocusReticle(true)
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        val prevStep = kotlin.math.round(dragEvAccumulator * 2f)
+                        val nextEv = ExposureCompensationMapper.applyVerticalDragEv(
+                            currentEv = dragEvAccumulator,
+                            dragDeltaY = dragAmount,
+                            dragSpanPx = evDragSpanPx,
+                        )
+                        dragEvAccumulator = nextEv
+                        if (kotlin.math.round(nextEv * 2f) != prevStep) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        viewModel.setLiveViewfinderEv(nextEv)
+                    },
+                    onDragEnd = {
+                        evDragging = false
+                        viewModel.commitViewfinderEv()
+                        viewModel.holdFocusReticle(false)
+                    },
+                    onDragCancel = {
+                        evDragging = false
+                        viewModel.commitViewfinderEv()
+                        viewModel.holdFocusReticle(false)
                     },
                 )
             },
@@ -753,6 +808,9 @@ private fun ViewfinderPreviewLayer(
 
         TapFocusReticleOverlay(
             focusState = focusState,
+            evBias = evBias,
+            evDragging = evDragging,
+            showEvRail = evDragging || evDragOverlayVisible || focusState.status != AfPointStatus.CONTINUOUS,
             surfaceSize = surfaceSize,
         )
 
@@ -783,10 +841,13 @@ private fun ViewfinderPreviewLayer(
 @Composable
 private fun TapFocusReticleOverlay(
     focusState: FocusPointState,
+    evBias: Float,
+    evDragging: Boolean,
+    showEvRail: Boolean,
     surfaceSize: IntSize,
 ) {
-    val visible = focusState.status != AfPointStatus.CONTINUOUS &&
-        surfaceSize.width > 0 && surfaceSize.height > 0
+    val reticleVisible = focusState.status != AfPointStatus.CONTINUOUS
+    val visible = (reticleVisible || showEvRail) && surfaceSize.width > 0 && surfaceSize.height > 0
     if (!visible) return
 
     val reticleSizeDp = 64.dp
@@ -815,72 +876,167 @@ private fun TapFocusReticleOverlay(
         AfPointStatus.LOCKED -> FilmAmber
         AfPointStatus.FOCUSED -> LiveGreen
         AfPointStatus.FAILED -> FilmVermilion
-        else -> TextPrimary
+        else -> FilmAmber
     }
 
-    Column(
-        modifier = Modifier.offset {
-            IntOffset(
-                x = (cx - halfPx).toInt(),
-                y = (cy - halfPx).toInt(),
-            )
-        },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Canvas(
-            modifier = Modifier
-                .size(reticleSizeDp)
-                .scale(pulseScale),
-        ) {
-            val w = size.width
-            val h = size.height
-            val arm = w * 0.24f
-            val stroke = 2.dp.toPx()
-            val corners = listOf(
-                Triple(Offset(0f, 0f), Offset(arm, 0f), Offset(0f, arm)),
-                Triple(Offset(w, 0f), Offset(w - arm, 0f), Offset(w, arm)),
-                Triple(Offset(0f, h), Offset(arm, h), Offset(0f, h - arm)),
-                Triple(Offset(w, h), Offset(w - arm, h), Offset(w, h - arm)),
-            )
-            corners.forEach { (corner, hEnd, vEnd) ->
-                drawLine(strokeColor, corner, hEnd, strokeWidth = stroke, cap = StrokeCap.Round)
-                drawLine(strokeColor, corner, vEnd, strokeWidth = stroke, cap = StrokeCap.Round)
-            }
-            if (focusState.status == AfPointStatus.LOCKED) {
-                drawCircle(
-                    color = strokeColor.copy(alpha = 0.85f),
-                    radius = 2.5.dp.toPx(),
-                    center = Offset(w * 0.5f, h * 0.5f),
-                )
-            }
-        }
-        val tag = when (focusState.status) {
-            AfPointStatus.LOCKED -> "AF LOCK"
-            AfPointStatus.FOCUSED -> "AF"
-            AfPointStatus.SEARCHING -> "..."
-            AfPointStatus.FAILED -> "AF"
-            AfPointStatus.CONTINUOUS -> ""
-        }
-        if (tag.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xBB0D0E11))
-                    .border(0.75.dp, strokeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+    val placeRailOnLeft = cx > surfaceSize.width * 0.78f
+    val railWidthPx = with(density) { 46.dp.toPx() }
+    val trackHeightDp = 104.dp
+    val trackHeightPx = with(density) { trackHeightDp.toPx() }
+    val evNorm = ((evBias - ExposureCompensationMapper.MIN_EV) /
+        (ExposureCompensationMapper.MAX_EV - ExposureCompensationMapper.MIN_EV)).coerceIn(0f, 1f)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (reticleVisible || evDragging) {
+            Column(
+                modifier = Modifier.offset {
+                    IntOffset(
+                        x = (cx - halfPx).toInt(),
+                        y = (cy - halfPx).toInt(),
+                    )
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (focusState.status == AfPointStatus.LOCKED) {
+                Canvas(
+                    modifier = Modifier
+                        .size(reticleSizeDp)
+                        .scale(pulseScale),
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val arm = w * 0.24f
+                    val stroke = 2.dp.toPx()
+                    val corners = listOf(
+                        Triple(Offset(0f, 0f), Offset(arm, 0f), Offset(0f, arm)),
+                        Triple(Offset(w, 0f), Offset(w - arm, 0f), Offset(w, arm)),
+                        Triple(Offset(0f, h), Offset(arm, h), Offset(0f, h - arm)),
+                        Triple(Offset(w, h), Offset(w - arm, h), Offset(w, h - arm)),
+                    )
+                    corners.forEach { (corner, hEnd, vEnd) ->
+                        drawLine(strokeColor, corner, hEnd, strokeWidth = stroke, cap = StrokeCap.Round)
+                        drawLine(strokeColor, corner, vEnd, strokeWidth = stroke, cap = StrokeCap.Round)
+                    }
+                    if (focusState.status == AfPointStatus.LOCKED) {
+                        drawCircle(
+                            color = strokeColor.copy(alpha = 0.85f),
+                            radius = 2.5.dp.toPx(),
+                            center = Offset(w * 0.5f, h * 0.5f),
+                        )
+                    }
+                }
+                val tag = when (focusState.status) {
+                    AfPointStatus.LOCKED -> "AF LOCK"
+                    AfPointStatus.FOCUSED -> "AF"
+                    AfPointStatus.SEARCHING -> "..."
+                    AfPointStatus.FAILED -> "AF"
+                    AfPointStatus.CONTINUOUS -> if (evDragging) "EV" else ""
+                }
+                if (tag.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xBB0D0E11))
+                            .border(0.75.dp, strokeColor.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        if (focusState.status == AfPointStatus.LOCKED) {
+                            Icon(
+                                imageVector = MFilmIcons.Lock,
+                                contentDescription = null,
+                                tint = strokeColor,
+                                modifier = Modifier.size(10.dp),
+                            )
+                        }
+                        MonoText(tag, color = strokeColor, size = 9, weight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        if (showEvRail) {
+            val railOffsetX = if (placeRailOnLeft) {
+                (cx - halfPx - railWidthPx - with(density) { 8.dp.toPx() }).coerceAtLeast(with(density) { 8.dp.toPx() })
+            } else {
+                (cx + halfPx + with(density) { 10.dp.toPx() }).coerceAtMost((surfaceSize.width - railWidthPx).coerceAtLeast(0f))
+            }
+            val railOffsetY = (cy - trackHeightPx * 0.5f)
+                .coerceIn(with(density) { 12.dp.toPx() }, (surfaceSize.height - trackHeightPx - with(density) { 28.dp.toPx() }).coerceAtLeast(0f))
+
+            Column(
+                modifier = Modifier.offset {
+                    IntOffset(x = railOffsetX.toInt(), y = railOffsetY.toInt())
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .height(trackHeightDp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val centerX = size.width * 0.5f
+                        val padV = 10.dp.toPx()
+                        val usableH = (size.height - padV * 2f).coerceAtLeast(1f)
+                        val sunY = padV + (1f - evNorm) * usableH
+                        val midY = padV + usableH * 0.5f
+                        // Track line above & below sun knob (Vivo camera style)
+                        drawLine(
+                            color = Color.White.copy(alpha = if (evDragging) 0.55f else 0.34f),
+                            start = Offset(centerX, padV),
+                            end = Offset(centerX, (sunY - 12.dp.toPx()).coerceAtLeast(padV)),
+                            strokeWidth = 1.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = FilmAmber.copy(alpha = if (evDragging) 0.9f else 0.65f),
+                            start = Offset(centerX, (sunY + 12.dp.toPx()).coerceAtMost(size.height - padV)),
+                            end = Offset(centerX, size.height - padV),
+                            strokeWidth = 1.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawCircle(
+                            color = FilmAmber.copy(alpha = 0.7f),
+                            radius = 2.dp.toPx(),
+                            center = Offset(centerX, midY),
+                        )
+                    }
+
+                    val sunIconY = with(density) {
+                        val padV = 10.dp.toPx()
+                        val usableH = (trackHeightPx - padV * 2f).coerceAtLeast(1f)
+                        padV + (1f - evNorm) * usableH - 10.dp.toPx()
+                    }
                     Icon(
-                        imageVector = MFilmIcons.Lock,
-                        contentDescription = null,
-                        tint = strokeColor,
-                        modifier = Modifier.size(10.dp),
+                        imageVector = MFilmIcons.Sun,
+                        contentDescription = "Exposure Compensation",
+                        tint = FilmAmber,
+                        modifier = Modifier
+                            .offset { IntOffset(0, sunIconY.toInt()) }
+                            .size(20.dp),
                     )
                 }
-                MonoText(tag, color = strokeColor, size = 9, weight = FontWeight.Bold)
+
+                if (evDragging || kotlin.math.abs(evBias) > 0.04f) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xCC0D0E11))
+                            .border(0.75.dp, FilmAmber.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        MonoText(
+                            text = String.format(Locale.US, "%+.1f EV", evBias),
+                            color = FilmAmber,
+                            size = 9,
+                            weight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
         }
     }

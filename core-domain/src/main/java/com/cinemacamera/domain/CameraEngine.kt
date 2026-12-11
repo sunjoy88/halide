@@ -141,5 +141,11 @@ interface CameraEngine {
     /** Release AF lock / manual point override back to continuous autofocus. */
     fun unlockFocus()
 
+    /** Adjust exposure compensation EV live (`-2.0..+2.0`) during drag without forcing stream restart. */
+    fun setLiveExposureCompensation(ev: Float, commit: Boolean = false) {}
+
+    /** Hold or release the active tap-focus reticle auto-return timer while scrubbing EV. */
+    fun holdFocusReticle(hold: Boolean) {}
+
     fun close()
 }

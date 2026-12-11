@@ -465,6 +465,21 @@ class MainViewModel @Inject constructor(
         lockFocus: Boolean,
     ) {
         engine.tapToFocus(normX, normY, surfaceWidth, surfaceHeight, lockFocus)
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+    }
+
+    fun setLiveViewfinderEv(ev: Float) {
+        engine.setLiveExposureCompensation(ev, commit = false)
+    }
+
+    fun commitViewfinderEv() {
+        val current = engine.settings.value.filmPushEv
+        engine.setLiveExposureCompensation(current, commit = true)
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+    }
+
+    fun holdFocusReticle(hold: Boolean) {
+        engine.holdFocusReticle(hold)
     }
 
     fun unlockFocus() {

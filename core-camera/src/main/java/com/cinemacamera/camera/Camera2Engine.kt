@@ -142,6 +142,7 @@ class Camera2Engine @Inject constructor(
     @Volatile private var dynFocus: Float? = null
     @Volatile private var dynZoom: Float = 1f
     @Volatile private var lastZoomRequestNs: Long = 0L
+    @Volatile private var lastEvRequestNs: Long = 0L
 
     // AWB gains read from CaptureResult, throttled before hitting the JNI/GL setter.
     @Volatile private var lastWbGain: FloatArray = floatArrayOf(1f, 1f, 1f)
@@ -620,6 +621,18 @@ class Camera2Engine @Inject constructor(
         } else {
             b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
             b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(cfg.fps, cfg.fps))
+            val aeRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            val aeStep = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            if (aeRange != null && aeStep != null && aeRange.upper > aeRange.lower) {
+                val aeIdx = ExposureCompensationMapper.evToAeIndex(
+                    ev = cfg.filmPushEv,
+                    stepNumerator = aeStep.numerator,
+                    stepDenominator = aeStep.denominator,
+                    minIndex = aeRange.lower,
+                    maxIndex = aeRange.upper,
+                )
+                b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeIdx)
+            }
         }
 
         // --- Focus ---
@@ -736,7 +749,8 @@ class Camera2Engine @Inject constructor(
             if (sensor != null) activeSensor = sensor
             if (old.colorPipelineMode != applied.colorPipelineMode ||
                 old.acesIdt != applied.acesIdt ||
-                old.bakeFilmInVideo != applied.bakeFilmInVideo
+                old.bakeFilmInVideo != applied.bakeFilmInVideo ||
+                old.filmPushEv != applied.filmPushEv
             ) {
                 pushFilmLookIfPresent()
             }
@@ -1243,9 +1257,13 @@ class Camera2Engine @Inject constructor(
             manualAfOverrideMode = true
             afLockedRequested = lockFocus
             dynFocus = null
-            if (_settings.value.focusDiopters >= 0f) {
-                _settings.value = _settings.value.copy(focusDiopters = -1f)
+            if (_settings.value.focusDiopters >= 0f || _settings.value.filmPushEv != 0f) {
+                _settings.value = _settings.value.copy(
+                    focusDiopters = -1f,
+                    filmPushEv = 0f,
+                )
             }
+            pushFilmLookIfPresent(pushLut = false)
             _focusState.value = FocusPointState(
                 normX = normX.coerceIn(0f, 1f),
                 normY = normY.coerceIn(0f, 1f),
@@ -1310,22 +1328,51 @@ class Camera2Engine @Inject constructor(
         if (lockRequested) {
             updateRepeating()
         } else {
-            afAutoReturnJob?.cancel()
-            afAutoReturnJob = scope.launch {
-                delay(3500L)
-                synchronized(afStateLock) {
-                    if (gen != afGeneration.get() || afLockedRequested) return@launch
-                    manualAfOverrideMode = false
-                    activeAfRegion = null
-                    _focusState.value = _focusState.value.copy(
-                        status = AfPointStatus.CONTINUOUS,
-                        locked = false,
-                        updatedAtMs = System.currentTimeMillis(),
-                    )
-                }
-                submitAfTrigger(CaptureRequest.CONTROL_AF_TRIGGER_CANCEL)
-                updateRepeating()
+            scheduleAfAutoReturn(afGeneration.get())
+        }
+    }
+
+    private fun scheduleAfAutoReturn(gen: Long) {
+        afAutoReturnJob?.cancel()
+        afAutoReturnJob = scope.launch {
+            delay(3500L)
+            synchronized(afStateLock) {
+                if (gen != afGeneration.get() || afLockedRequested) return@launch
+                manualAfOverrideMode = false
+                activeAfRegion = null
+                _focusState.value = _focusState.value.copy(
+                    status = AfPointStatus.CONTINUOUS,
+                    locked = false,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
             }
+            submitAfTrigger(CaptureRequest.CONTROL_AF_TRIGGER_CANCEL)
+            updateRepeating()
+        }
+    }
+
+    override fun setLiveExposureCompensation(ev: Float, commit: Boolean) {
+        val clamped = ev.coerceIn(ExposureCompensationMapper.MIN_EV, ExposureCompensationMapper.MAX_EV)
+        val cur = _settings.value
+        if (kotlin.math.abs(cur.filmPushEv - clamped) > 0.005f || commit) {
+            _settings.value = cur.copy(filmPushEv = clamped)
+            pushFilmLookIfPresent(pushLut = false)
+        }
+        val now = System.nanoTime()
+        if (commit || now - lastEvRequestNs >= 45_000_000L) {
+            lastEvRequestNs = now
+            updateRepeating()
+        }
+    }
+
+    override fun holdFocusReticle(hold: Boolean) {
+        if (hold) {
+            afAutoReturnJob?.cancel()
+            afAutoReturnJob = null
+        } else if (!afLockedRequested &&
+            (_focusState.value.status == AfPointStatus.FOCUSED || _focusState.value.status == AfPointStatus.FAILED)
+        ) {
+            scheduleAfAutoReturn(afGeneration.get())
         }
     }
 
@@ -1338,9 +1385,13 @@ class Camera2Engine @Inject constructor(
             manualAfOverrideMode = false
             activeAfRegion = null
             dynFocus = null
-            if (_settings.value.focusDiopters >= 0f) {
-                _settings.value = _settings.value.copy(focusDiopters = -1f)
+            if (_settings.value.focusDiopters >= 0f || _settings.value.filmPushEv != 0f) {
+                _settings.value = _settings.value.copy(
+                    focusDiopters = -1f,
+                    filmPushEv = 0f,
+                )
             }
+            pushFilmLookIfPresent(pushLut = false)
             _focusState.value = FocusPointState(
                 status = AfPointStatus.CONTINUOUS,
                 locked = false,
